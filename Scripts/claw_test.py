@@ -114,20 +114,29 @@ SCENARIOS = {
 
 class TelemetrySample:
     def __init__(self, t: float, x: float, y: float, vx: float = 0.0, vy: float = 0.0,
-                 sprint_ms: int = 0, jumping: bool = False, falling: bool = False):
+                 sprint_ms: int = 0, jumping: bool = False, falling: bool = False,
+                 cmd_x: float = 0.0, cmd_y: float = 0.0):
         self.t = t
         self.x = x
         self.y = y
+        # vx/vy are always a real velocity: the Box2D body velocity for OpenClaw,
+        # a finite difference of position for the Proton targets.
         self.vx = vx
         self.vy = vy
         self.sprint_ms = sprint_ms
         self.jumping = jumping
         self.falling = falling
+        # OpenClaw only: the controller's movement intent, which is not a velocity.
+        # Zero for the Proton targets, which have no equivalent.
+        self.cmd_x = cmd_x
+        self.cmd_y = cmd_y
 
     def to_dict(self):
         return {
             "t": round(self.t, 3), "x": round(self.x, 1), "y": round(self.y, 1),
-            "vx": round(self.vx, 1), "vy": round(self.vy, 1), "sprint_ms": self.sprint_ms,
+            "vx": round(self.vx, 1), "vy": round(self.vy, 1),
+            "cmd_x": round(self.cmd_x, 1), "cmd_y": round(self.cmd_y, 1),
+            "sprint_ms": self.sprint_ms,
             "jumping": self.jumping, "falling": self.falling
         }
 
@@ -189,7 +198,9 @@ def run_openclaw_collector(proc: subprocess.Popen, samples: List[TelemetrySample
                     vy=data["vy"],
                     sprint_ms=data.get("sprint_ms", 0),
                     jumping=data.get("jumping", False),
-                    falling=data.get("falling", False)
+                    falling=data.get("falling", False),
+                    cmd_x=data.get("cmd_x", 0.0),
+                    cmd_y=data.get("cmd_y", 0.0)
                 ))
             except Exception:
                 pass
@@ -418,9 +429,10 @@ def save_telemetry_samples(target: str, scenario: str, samples: List[TelemetrySa
 
     # Save CSV
     with open(csv_path, "w", encoding="utf-8") as f:
-        f.write("t,x,y,vx,vy,sprint_ms,jumping,falling\n")
+        f.write("t,x,y,vx,vy,cmd_x,cmd_y,sprint_ms,jumping,falling\n")
         for s in samples:
-            f.write(f"{s.t:.3f},{s.x:.1f},{s.y:.1f},{s.vx:.1f},{s.vy:.1f},{s.sprint_ms},{1 if s.jumping else 0},{1 if s.falling else 0}\n")
+            f.write(f"{s.t:.3f},{s.x:.1f},{s.y:.1f},{s.vx:.1f},{s.vy:.1f},"
+                    f"{s.cmd_x:.1f},{s.cmd_y:.1f},{s.sprint_ms},{1 if s.jumping else 0},{1 if s.falling else 0}\n")
 
     return json_path, csv_path
 

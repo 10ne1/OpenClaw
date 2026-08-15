@@ -315,4 +315,15 @@ so a full three-way comparison is about 2 minutes.
 ### 3. Telemetry Artifacts
 Telemetry data is automatically recorded to disk per run:
 - **JSON Time-Series**: `~/Games/claw-telemetry/<scenario>/<target>.json`
-- **CSV Time-Series**: `~/Games/claw-telemetry/<scenario>/<target>.csv` (columns: `t,x,y,vx,vy,sprint_ms,jumping,falling`)
+- **CSV Time-Series**: `~/Games/claw-telemetry/<scenario>/<target>.csv` (columns: `t,x,y,vx,vy,cmd_x,cmd_y,sprint_ms,jumping,falling`)
+
+`vx`/`vy` are a real velocity on both sides: the Box2D body velocity for
+OpenClaw, a finite difference of position for the Proton targets. They are
+therefore comparable between builds.
+
+`cmd_x`/`cmd_y` are OpenClaw-only and are **not** a velocity: they are
+`PhysicsComponent::m_CurrentSpeed`, the controller's movement intent, whose `x`
+the engine only ever reads for its sign (`PhysicsComponent.cpp` picks
+`±runSpeed` from it). Zero for the Proton targets, which have no equivalent.
+Before this split, `vx`/`vy` carried that intent, so the two sides of the CSV
+were measuring different things.

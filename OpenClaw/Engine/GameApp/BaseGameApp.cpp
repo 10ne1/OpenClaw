@@ -278,11 +278,18 @@ void BaseGameApp::StepLoop() {
                     auto pPhys = MakeStrongPtr(pClaw->GetComponent<PhysicsComponent>(PhysicsComponent::g_Name));
                     if (pPos && pPhys)
                     {
-                        Point speed = pPhys->GetCurrentSpeed();
-                        printf("{\"telemetry\":true,\"t\":%u,\"x\":%.1f,\"y\":%.1f,\"vx\":%.2f,\"vy\":%.2f,\"sprint_ms\":%u,\"jumping\":%s,\"falling\":%s}\n",
+                        // vx/vy are the body's real velocity. m_CurrentSpeed is the
+                        // controller's movement intent, whose x is only read for its
+                        // sign (PhysicsComponent picks +-runSpeed from it), so it is
+                        // reported separately rather than passed off as a velocity.
+                        Point velocity = pPhys->GetVelocity();
+                        Point intent = pPhys->GetCurrentSpeed();
+                        printf("{\"telemetry\":true,\"t\":%u,\"x\":%.1f,\"y\":%.1f,\"vx\":%.2f,\"vy\":%.2f,\"cmd_x\":%.2f,\"cmd_y\":%.2f,\"sprint_ms\":%u,\"jumping\":%s,\"falling\":%s}\n",
                             now, pPos->GetX(), pPos->GetY(),
-                            MetersToPixels((float)speed.x),
-                            MetersToPixels((float)speed.y),
+                            MetersToPixels((float)velocity.x),
+                            MetersToPixels((float)velocity.y),
+                            MetersToPixels((float)intent.x),
+                            MetersToPixels((float)intent.y),
                             (unsigned int)pPhys->GetRunningSpeedTimerMs(),
                             pPhys->IsJumping() ? "true" : "false",
                             pPhys->IsFalling() ? "true" : "false");
