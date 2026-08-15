@@ -181,6 +181,67 @@ void RenderLoadingScreen(shared_ptr<Image> pBackground, SDL_Rect& renderRect, Po
     SDL_DestroyTexture(pRemainingProgressBar);
 }
 
+//-----------------------------------------------------------------------------
+// Actor filter behind the debug-only --no-enemies flag.
+//
+// This is a NAME HEURISTIC, not a classification: it matches substrings of the
+// actor element's "Parent" (the ActorPrototype it derives from) and "Type"
+// (the imageSet name). It can both miss enemies whose imageSet is spelled
+// differently and drop harmless actors that happen to share a substring --
+// "Crab", for instance, would also match a decorative crab.
+//
+// That is tolerable only because the flag exists to clear a runway for
+// movement benchmarking and never affects a normal game. Do not build
+// anything load-bearing on it. A real fix would test for the presence of an
+// EnemyAIComponent in the actor XML instead of guessing from names.
+//
+// Kept as a table rather than the 24-clause boolean chain it used to be, so
+// adding a type is a data edit.
+static bool IsEnemyOrHazardActorElem(TiXmlElement* pActorElem)
+{
+    // Matched against the "Parent" attribute (ActorPrototype name).
+    static const char* const s_ParentFragments[] =
+    {
+        "BaseEnemy", "Boss", "Projectile"
+    };
+    // Matched against the "Type" attribute (imageSet name).
+    static const char* const s_TypeFragments[] =
+    {
+        "Enemy", "Guard", "Officer", "Soldier", "Rat", "Seagull", "Robber",
+        "CutThroat", "Chameleon", "Crab", "PegLeg", "Mercat", "Siren",
+        "Tiger", "Bear", "RedTail", "Gabriel", "Wolvington", "Marrow",
+        "Aquatis", "Cannon", "Spike", "Katherine"
+    };
+
+    const char* pParent = pActorElem->Attribute("Parent");
+    if (pParent != NULL)
+    {
+        const std::string parent(pParent);
+        for (const char* pFragment : s_ParentFragments)
+        {
+            if (parent.find(pFragment) != std::string::npos)
+            {
+                return true;
+            }
+        }
+    }
+
+    const char* pType = pActorElem->Attribute("Type");
+    if (pType != NULL)
+    {
+        const std::string type(pType);
+        for (const char* pFragment : s_TypeFragments)
+        {
+            if (type.find(pFragment) != std::string::npos)
+            {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
 bool BaseGameLogic::VLoadGame(const char* xmlLevelResource)
 {
     PROFILE_CPU("GAME LOADING");
@@ -318,45 +379,15 @@ bool BaseGameLogic::VLoadGame(const char* xmlLevelResource)
     g_pApp->SetCurrentPalette(PalResourceLoader::LoadAndReturnPal(palettePath.c_str()));
 
     uint32 clawId = -1;
-    for (TiXmlElement* pActorElem = pXmlLevelRoot->FirstChildElement("Actor"); 
+    int numFilteredActors = 0;
+    for (TiXmlElement* pActorElem = pXmlLevelRoot->FirstChildElement("Actor");
         pActorElem != NULL;
         pActorElem = pActorElem->NextSiblingElement("Actor"))
     {
-        if (g_pApp->GetDebugOptions()->noEnemies)
+        if (g_pApp->GetDebugOptions()->noEnemies && IsEnemyOrHazardActorElem(pActorElem))
         {
-            const char* pType = pActorElem->Attribute("Type");
-            const char* pParent = pActorElem->Attribute("Parent");
-            std::string tStr = pType ? pType : "";
-            std::string pStr = pParent ? pParent : "";
-            if (pStr.find("BaseEnemy") != std::string::npos ||
-                pStr.find("Boss") != std::string::npos ||
-                pStr.find("Projectile") != std::string::npos ||
-                tStr.find("Enemy") != std::string::npos ||
-                tStr.find("Guard") != std::string::npos ||
-                tStr.find("Officer") != std::string::npos ||
-                tStr.find("Soldier") != std::string::npos ||
-                tStr.find("Rat") != std::string::npos ||
-                tStr.find("Seagull") != std::string::npos ||
-                tStr.find("Robber") != std::string::npos ||
-                tStr.find("CutThroat") != std::string::npos ||
-                tStr.find("Chameleon") != std::string::npos ||
-                tStr.find("Crab") != std::string::npos ||
-                tStr.find("PegLeg") != std::string::npos ||
-                tStr.find("Mercat") != std::string::npos ||
-                tStr.find("Siren") != std::string::npos ||
-                tStr.find("Tiger") != std::string::npos ||
-                tStr.find("Bear") != std::string::npos ||
-                tStr.find("RedTail") != std::string::npos ||
-                tStr.find("Gabriel") != std::string::npos ||
-                tStr.find("Wolvington") != std::string::npos ||
-                tStr.find("Marrow") != std::string::npos ||
-                tStr.find("Aquatis") != std::string::npos ||
-                tStr.find("Cannon") != std::string::npos ||
-                tStr.find("Spike") != std::string::npos ||
-                tStr.find("Katherine") != std::string::npos)
-            {
-                continue;
-            }
+            numFilteredActors++;
+            continue;
         }
         StrongActorPtr pActor = VCreateActor(pActorElem, NULL);
         if (pActor)
@@ -382,6 +413,15 @@ bool BaseGameLogic::VLoadGame(const char* xmlLevelResource)
             RenderLoadingScreen(pBackgroundImage, backgroundRect, scale, loadingProgress);
             lastProgress = loadingProgress;
         }
+    }
+
+    if (g_pApp->GetDebugOptions()->noEnemies)
+    {
+        // Report the count so the flag cannot silently do nothing -- it is a
+        // name heuristic, and a level whose actors are named unexpectedly
+        // would otherwise look filtered when it was not.
+        LOG("--no-enemies filtered " + ToStr(numFilteredActors) + " of "
+            + ToStr(numActors) + " actors");
     }
 
     // Load game save data (with fallback if level has no save record)
