@@ -350,22 +350,28 @@ bool BaseGameLogic::VLoadGame(const char* xmlLevelResource)
         }
     }
 
-    // Load game save data
+    // Load game save data (with fallback if level has no save record)
     const CheckpointSave* pCheckpointSave = m_pGameSaveMgr->GetCheckpointSave(
         m_pCurrentLevel->m_LeveNumber, m_pCurrentLevel->m_LoadedCheckpoint);
-    assert(pCheckpointSave != NULL);
+
+    int score = pCheckpointSave ? pCheckpointSave->score : 0;
+    int health = pCheckpointSave ? pCheckpointSave->health : 100;
+    int lives = pCheckpointSave ? pCheckpointSave->lives : 3;
+    int bullets = pCheckpointSave ? pCheckpointSave->bulletCount : 10;
+    int magic = pCheckpointSave ? pCheckpointSave->magicCount : 5;
+    int dynamite = pCheckpointSave ? pCheckpointSave->dynamiteCount : 3;
 
     loadingProgress = 95.0f;
     RenderLoadingScreen(pBackgroundImage, backgroundRect, scale, loadingProgress);
 
     // Load claw stats: Score, Health, Lives, Ammo: Bullets, Magic, Dynamite
     IEventMgr* pEventMgr = IEventMgr::Get();
-    pEventMgr->VQueueEvent(IEventDataPtr(new EventData_Modify_Player_Stat(clawId, PlayerStat_Score, pCheckpointSave->score, false)));
-    pEventMgr->VQueueEvent(IEventDataPtr(new EventData_Modify_Player_Stat(clawId, PlayerStat_Health, pCheckpointSave->health, false)));
-    pEventMgr->VQueueEvent(IEventDataPtr(new EventData_Modify_Player_Stat(clawId, PlayerStat_Lives, pCheckpointSave->lives, false)));
-    pEventMgr->VQueueEvent(IEventDataPtr(new EventData_Modify_Player_Stat(clawId, PlayerStat_Bullets, pCheckpointSave->bulletCount, false)));
-    pEventMgr->VQueueEvent(IEventDataPtr(new EventData_Modify_Player_Stat(clawId, PlayerStat_Magic, pCheckpointSave->magicCount, false)));
-    pEventMgr->VQueueEvent(IEventDataPtr(new EventData_Modify_Player_Stat(clawId, PlayerStat_Dynamite, pCheckpointSave->dynamiteCount, false)));
+    pEventMgr->VQueueEvent(IEventDataPtr(new EventData_Modify_Player_Stat(clawId, PlayerStat_Score, score, false)));
+    pEventMgr->VQueueEvent(IEventDataPtr(new EventData_Modify_Player_Stat(clawId, PlayerStat_Health, health, false)));
+    pEventMgr->VQueueEvent(IEventDataPtr(new EventData_Modify_Player_Stat(clawId, PlayerStat_Lives, lives, false)));
+    pEventMgr->VQueueEvent(IEventDataPtr(new EventData_Modify_Player_Stat(clawId, PlayerStat_Bullets, bullets, false)));
+    pEventMgr->VQueueEvent(IEventDataPtr(new EventData_Modify_Player_Stat(clawId, PlayerStat_Magic, magic, false)));
+    pEventMgr->VQueueEvent(IEventDataPtr(new EventData_Modify_Player_Stat(clawId, PlayerStat_Dynamite, dynamite, false)));
 
     // Set claw to spawn location
     m_CurrentSpawnPosition = GetSpawnPosition(m_pCurrentLevel->m_LeveNumber, m_pCurrentLevel->m_LoadedCheckpoint);
