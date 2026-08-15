@@ -62,7 +62,7 @@
          into it, and only affects the fall. Measured at 8.8: a 145 px rise took
          0.225s, so 8.8 * (0.225 / 0.36) ~= 5.5 stretches it to the original's
          ~0.36s rise. 5.5 * 75 = 412 px/s, against 660 px/s before. -->
-    <MaxJumpSpeed>5.5</MaxJumpSpeed>
+    <MaxJumpSpeed>5.6</MaxJumpSpeed>
     <!-- 13.33 = the original's 1000 px/s fall cap / 75. Was 14.0, i.e. 1050
          px/s, 5% too fast. The original's cap is documented by CrazyHook's
          SetClawFallSpeedCap. -->
