@@ -55,12 +55,24 @@
     <CommandPrompt>&gt; </CommandPrompt>
   </Console>
   <GlobalOptions>
+    <!-- Physics values below are in Box2D metres; METERS_TO_PIXELS is 75, so
+         multiply by 75 to compare against the original game's pixel units. -->
     <MaxJumpSpeed>8.8</MaxJumpSpeed>
-    <MaxFallSpeed>14.0</MaxFallSpeed>
+    <!-- 13.33 = the original's 1000 px/s fall cap / 75. Was 14.0, i.e. 1050
+         px/s, 5% too fast. The original's cap is documented by CrazyHook's
+         SetClawFallSpeedCap. -->
+    <MaxFallSpeed>13.33</MaxFallSpeed>
     <IdleSoundQuoteInterval>15000</IdleSoundQuoteInterval>
     <PlatformSpeedModifier>0.015</PlatformSpeedModifier>
-    <MaxJumpHeight>155</MaxJumpHeight>
-    <PowerupMaxJumpHeight>205</PowerupMaxJumpHeight>
+    <!-- The original's normal jump height, per CrazyHook's SetNormalJumpHeight
+         default, corroborated by measurement: its camera rose 355 screen px
+         from ground to apex, which is 142 world px at the 2.5x render scale.
+         Was 155. -->
+    <MaxJumpHeight>145</MaxJumpHeight>
+    <!-- The original's catnip jump height (SetCatnipJumpHeight default). Was
+         205. Not independently measured -- no catnip run was recorded -- but it
+         sits the same 10 units above the normal height as before. -->
+    <PowerupMaxJumpHeight>195</PowerupMaxJumpHeight>
     <StartLookUpOrDownTime>1500</StartLookUpOrDownTime>
     <FreezeTime>2000</FreezeTime>
     <MaxLookUpOrDownDistance>250</MaxLookUpOrDownDistance>
