@@ -22,6 +22,7 @@
 
 #include "../Actor/Components/PositionComponent.h"
 #include "../Actor/Components/PhysicsComponent.h"
+#include "../Physics/ClawPhysics.h"
 #include "BaseGameApp.h"
 
 #include <cctype>
@@ -279,7 +280,9 @@ void BaseGameApp::StepLoop() {
                     {
                         Point speed = pPhys->GetCurrentSpeed();
                         printf("{\"telemetry\":true,\"t\":%u,\"x\":%.1f,\"y\":%.1f,\"vx\":%.2f,\"vy\":%.2f,\"sprint_ms\":%u,\"jumping\":%s,\"falling\":%s}\n",
-                            now, pPos->GetX(), pPos->GetY(), speed.x * 75.0, speed.y * 75.0,
+                            now, pPos->GetX(), pPos->GetY(),
+                            MetersToPixels((float)speed.x),
+                            MetersToPixels((float)speed.y),
                             (unsigned int)pPhys->GetRunningSpeedTimerMs(),
                             pPhys->IsJumping() ? "true" : "false",
                             pPhys->IsFalling() ? "true" : "false");
