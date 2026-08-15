@@ -1271,7 +1271,23 @@ inline TiXmlElement* CreateClawActor(WapWwd* pWapWwd)
     pClawActor->LinkEndChild(CreatePositionComponent(pWapWwd->properties.startX, pWapWwd->properties.startY));
     //pClawActor->LinkEndChild(CreatePositionComponent(6250, 4350));
     //pClawActor->LinkEndChild(CreateCollisionComponent(40, 100));
-    pClawActor->LinkEndChild(CreatePhysicsComponent(true, false, true, g_pApp->GetGlobalOptions()->maxJumpHeight, 40, 90, 4.0, 0.0, 0.5));
+    // The 7th argument is gravityScale (see CreatePhysicsComponent's signature:
+    // ..., int width, int height, double gravityScale, double friction, double
+    // density). 3.0 rather than the original 4.0, to slow the fall towards the
+    // 1997 game's.
+    //
+    // From h = 1/2 g t^2 on the measured falls: OpenClaw dropped 153 px in
+    // ~0.305s (3290 px/s^2), the original drops ~145 px in ~0.34s (2509
+    // px/s^2), a ratio of ~0.76 -- so 4.0 * 0.76 ~= 3.0.
+    //
+    // This is DERIVED, not a documented original value, and it interacts with
+    // MaxJumpSpeed (the rise is velocity-clamped, so lowering gravity also
+    // shortens the rise slightly). Re-measure airtime after changing it rather
+    // than trusting the arithmetic. Target: 0.70s airtime, from 0.59s.
+    //
+    // NOTE: the gravityScale = 4.0 a few lines above is inside a commented-out
+    // block and has no effect -- this call is the live one.
+    pClawActor->LinkEndChild(CreatePhysicsComponent(true, false, true, g_pApp->GetGlobalOptions()->maxJumpHeight, 40, 90, 3.0, 0.0, 0.5));
     pClawActor->LinkEndChild(CreateControllableComponent(true));
     pClawActor->LinkEndChild(CreateAnimationComponent("/CLAW/ANIS/*"));
     pClawActor->LinkEndChild(CreateActorRenderComponent("/CLAW/IMAGES/*", (int32) zIndexes::ClawActor));
