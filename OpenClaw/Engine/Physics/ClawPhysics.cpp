@@ -395,8 +395,8 @@ void ClawPhysics::VOnUpdate(const uint32 msDiff)
 {
     //PROFILE_CPU("ClawPhysics::VOnUpdate");
 
-    // Fixed physics timestep: 144 Hz (dt = 1.0f / 144.0f ≈ 0.006944s)
-    const float fixedDt = 1.0f / 144.0f;
+    // Fixed physics timestep: 200 Hz (dt = 0.005s / 5ms exact)
+    const float fixedDt = 1.0f / 200.0f;
     const float maxFrameTime = 0.1f;
 
     static float s_Accumulator = 0.0f;
