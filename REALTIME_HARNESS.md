@@ -114,51 +114,103 @@ Writing `0xC3` (`RET`) to the `_BlockClaw` routine entry points in `/proc/<PID>/
 
 ---
 
-## 5. Verified Three-Way Parity Results
+## 5. The Control, and Why Every Comparison Runs Three Builds
 
-### Full Standing Jump under Level 1 Ceiling (`standing-jump`)
-```text
-================================================================================
- PARITY VERDICT: STANDING-JUMP (LEVEL 1)
-================================================================================
-Metric                 | Original   | OpenClaw   | Delta        | Delta (%)  | Status
---------------------------------------------------------------------------------
-Jump Airtime (s)       | 0.652      | 0.660      |  +0.008 s    |    +1.2%   | PASS
-Jump Height (px)       | 134.0      | 135.4      |    +1.4 px   |    +1.0%   | PASS
-================================================================================
->>> RESULT: ALL PARITY CHECKS PASSED <<<
-```
+`compare` runs **all three builds** and reports two independent deltas per metric:
 
-### Short Tap Hop (`standing-jump-short`)
-```text
-================================================================================
- PARITY VERDICT: STANDING-JUMP-SHORT (LEVEL 1)
-================================================================================
-Metric                 | Original   | OpenClaw   | Delta        | Delta (%)  | Status
---------------------------------------------------------------------------------
-Jump Airtime (s)       | 0.337      | 0.361      |  +0.024 s    |    +7.1%   | PASS
-Jump Height (px)       | 45.0       | 43.2       |    -1.8 px   |    -4.0%   | PASS
-================================================================================
->>> RESULT: ALL PARITY CHECKS PASSED <<<
-```
+| Delta | Meaning |
+|---|---|
+| **CONTROL** = `modded - original` | Both are the same 1997 engine and the repack changes no movement physics, so this should be ~0. It measures the **rig**, not the game. |
+| **PARITY** = `openclaw - original` | The number the project actually cares about. |
 
-### Horizontal Movement (`run`)
-```text
-================================================================================
- PARITY VERDICT: RUN (LEVEL 1)
-================================================================================
-Metric                 | Original   | OpenClaw   | Delta        | Delta (%)  | Status
---------------------------------------------------------------------------------
-Tier 1 Speed (px/s)    | 267.4      | 268.0      |   +0.6 px/s  |    +0.2%   | PASS
-Tier 2 Speed (px/s)    | 345.0      | 345.0      |   +0.0 px/s  |    +0.0%   | PASS
-Sprint Step Time       | 1.500 s    | 1.500 s    |   0.000 s    |     0.0%   | PASS
-================================================================================
->>> RESULT: ALL PARITY CHECKS PASSED <<<
-```
+A failing control invalidates the parity verdict for that metric, so the two are
+reported separately rather than pooled into one PASS/FAIL. The same tolerance is
+applied to both: if two builds of the same engine disagree by as much as the
+tolerance, the rig is noisier than the difference it is being asked to resolve.
+
+This is the discipline the video harness already had (see the README's
+"Methodology validation") and which the first version of this real-time harness
+dropped. It has already paid for itself twice:
+
+- An attempt to detect the sprint step by smoothing per-sample `dx/dt` over 5
+  samples put the two Windows builds **0.83 s apart**. The parity number it
+  produced looked entirely plausible. The control rejected the run.
+- The control **cannot** catch a bias shared by both of its members, because
+  both are Proton. Two such biases were found and fixed by hand in
+  `analyze_telemetry`, both in the sprint-step metric: input latency relative to
+  the first sample (~0.22 s native-vs-Proton) and the two engines' sprint
+  counters not meaning the same thing. Anything comparing the native path
+  against the Proton path needs checking by argument, not by the control.
+
+### `--skip-control`
+
+Skips the modded run for a faster tuning loop. The verdict is then explicitly
+labelled **UNCONTROLLED** and must not be quoted as evidence.
 
 ---
 
-## 6. Using the Testing Agent (`claw-test.py`)
+## 6. Verified Three-Way Parity Results
+
+Measured 2026-08-15, all on Level 1. Every row below is real harness output.
+
+### Full Standing Jump under Level 1 Ceiling (`standing-jump`)
+
+Repeatable across runs, and the tightest result of the three.
+
+```text
+Metric               |  Original |    Modded |  OpenClaw |     Control (mod-orig) |       Parity (oc-orig) | CTRL  | PARITY
+Jump Airtime (s)     |     0.652 |     0.654 |     0.660 |       +0.002 s (+0.3%) |       +0.008 s (+1.2%) | OK    | PASS
+Jump Height (px)     |     134.0 |     134.0 |     135.5 |        +0.0 px (+0.0%) |        +1.5 px (+1.1%) | OK    | PASS
+>>> CONTROL: PASSED   >>> RESULT: ALL PARITY CHECKS PASSED <<<
+```
+
+### Short Tap Hop (`standing-jump-short`)
+
+**Passes, but is not repeatable.** Two runs of the identical scenario gave
+OpenClaw heights of **39.1 px** (FAIL) and **43.1 px** (PASS), while both Windows
+builds returned exactly **45.0 px** on both runs with a control of `+0.0 px`.
+The rig is not the problem: **OpenClaw's short hop is sensitive to input timing
+in a way the original's is not.** The 60 ms synthetic tap lands on a different
+number of frames from run to run. Treat any single short-hop result as
+provisional.
+
+```text
+Metric               |  Original |    Modded |  OpenClaw |     Control (mod-orig) |       Parity (oc-orig) | CTRL  | PARITY
+Jump Airtime (s)     |     0.336 |     0.354 |     0.361 |       +0.018 s (+5.4%) |       +0.025 s (+7.4%) | OK    | PASS
+Jump Height (px)     |      45.0 |      45.0 |      43.1 |        +0.0 px (+0.0%) |        -1.9 px (-4.2%) | OK    | PASS
+>>> CONTROL: PASSED   >>> RESULT: ALL PARITY CHECKS PASSED <<<
+```
+
+### Horizontal Movement (`run`)
+
+**Two genuine parity failures**, both stable across repeated runs and both with
+an excellent control.
+
+```text
+Metric               |  Original |    Modded |  OpenClaw |     Control (mod-orig) |       Parity (oc-orig) | CTRL  | PARITY
+Tier 1 Speed (px/s)  |     268.5 |     266.8 |     267.0 |      -1.7 px/s (-0.6%) |      -1.5 px/s (-0.6%) | OK    | PASS
+Tier 2 Speed (px/s)  |     331.8 |     332.0 |     345.2 |      +0.2 px/s (+0.1%) |     +13.4 px/s (+4.0%) | OK    | FAIL
+Sprint Step (s)      |     1.702 |     1.733 |     1.483 |       +0.031 s (+1.8%) |      -0.219 s (-12.9%) | OK    | FAIL
+>>> CONTROL: PASSED   >>> RESULT: PARITY REGRESSION DETECTED <<<
+```
+
+**Tier 2 is set wrong.** The original's sprint tier measures **330.7–331.8 px/s**
+with the control agreeing to **0.1–1.1%**, and this corroborates the README's
+independent video measurement of 330–332 px/s exactly. `RunningSpeed` is
+currently **4.60 (345 px/s)**, set by commit `2806f82` on the stated basis of
+"original 1997 engine telemetry"; the telemetry does not support it. The earlier
+value of **4.41 (331 px/s)** matches both measurement methods.
+
+**The sprint step is early.** OpenClaw steps at 1.483 s (its configured
+`runningSpeedTime` of 1500 ms), both Windows builds at ~1.72 s. Confirmed by two
+independent detection methods that agree to 0.02 s (engine sprint counter, and
+displacement-over-a-time-window crossing the tier midpoint). Note this
+contradicts the README's "1.500 s to the millisecond" video finding, so the
+target itself needs settling before `runningSpeedTime` is changed.
+
+---
+
+## 7. Using the Testing Agent (`claw-test.py`)
 
 ### 1. Run a Single Test Scenario
 ```bash
@@ -172,15 +224,21 @@ Sprint Step Time       | 1.500 s    | 1.500 s    |   0.000 s    |     0.0%   | P
 ~/Games/claw-test.py run standing-jump --target modded
 ```
 
-### 2. Differential A/B Parity Check
+### 2. Three-Way Differential Parity Check
 ```bash
-# Compare Original reference directly against OpenClaw:
+# Runs original, modded and openclaw, and reports the control alongside parity:
 ~/Games/claw-test.py compare standing-jump
 ~/Games/claw-test.py compare standing-jump-short
 ~/Games/claw-test.py compare run
 ~/Games/claw-test.py compare sprint-turn
 ~/Games/claw-test.py compare sprint-jump
+
+# Faster loop while tuning, at the cost of the control (see section 5):
+~/Games/claw-test.py compare run --skip-control
 ```
+
+Each build takes roughly 25-40 s (Proton launch, level load, scenario, cleanup),
+so a full three-way comparison is about 2 minutes.
 
 ### 3. Telemetry Artifacts
 Telemetry data is automatically recorded to disk per run:

@@ -247,6 +247,29 @@ def run_proton_collector(reader: ClawProcessReader, samples: List[TelemetrySampl
             ))
         time.sleep(0.004)
 
+def _windowed_speed_series(frames: List[TelemetrySample], win: float) -> List[Tuple[float, float]]:
+    """Horizontal speed as displacement over a fixed time window.
+
+    Returns (window_start_t, px/s). Robust where per-sample dx/dt is not: the
+    Proton targets expose integer pixel coordinates read on a jittery poll, so
+    a single sample pair can imply an absurd speed, while a 0.2 s displacement
+    cannot.
+    """
+    series = []
+    j = 0
+    for i, f in enumerate(frames):
+        target_t = f.t + win
+        if j < i:
+            j = i
+        while j < len(frames) and frames[j].t < target_t:
+            j += 1
+        if j >= len(frames):
+            break
+        dt = frames[j].t - f.t
+        if dt > 0:
+            series.append((f.t, abs(frames[j].x - f.x) / dt))
+    return series
+
 def analyze_telemetry(samples: List[TelemetrySample]) -> Dict:
     """Computes high-level kinematic metrics from sample trajectory."""
     if len(samples) < 5:
@@ -261,6 +284,7 @@ def analyze_telemetry(samples: List[TelemetrySample]) -> Dict:
     speeds_tier1 = []
     speeds_tier2 = []
     tier_step_time = None
+    move_start_time = None
 
     # Track distinct frame transitions
     distinct_frames = []
@@ -268,6 +292,7 @@ def analyze_telemetry(samples: List[TelemetrySample]) -> Dict:
         if not distinct_frames or s.x != distinct_frames[-1].x or s.y != distinct_frames[-1].y:
             distinct_frames.append(s)
 
+    moving = []  # (t, speed) for every frame Claw was actually moving on
     for i in range(1, len(distinct_frames)):
         f = distinct_frames[i]
         prev_f = distinct_frames[i-1]
@@ -276,6 +301,9 @@ def analyze_telemetry(samples: List[TelemetrySample]) -> Dict:
         if dt > 0.005 and abs(dx) > 0:
             speed = abs(dx) / dt
             if speed > 50:  # actively moving
+                if move_start_time is None:
+                    move_start_time = prev_f.t
+                moving.append((f.t, speed))
                 # Check sprint tier: OpenClaw counts 0 -> 1500, Original counts 1500 -> 0
                 is_sprint = (f.sprint_ms >= 1500) or (f.sprint_ms == 0 and prev_f.sprint_ms <= 100)
                 if not is_sprint:
@@ -284,6 +312,47 @@ def analyze_telemetry(samples: List[TelemetrySample]) -> Dict:
                     if tier_step_time is None:
                         tier_step_time = f.t
                     speeds_tier2.append(speed)
+
+    # Sprint step delay, measured FROM THE SPEED DATA rather than from either
+    # engine's sprint counter, and relative to when Claw actually started moving.
+    #
+    # Two separate biases make the obvious implementations wrong, and the modded
+    # control cannot catch either of them because both its members are Proton and
+    # so both carry the same offset:
+    #
+    #  1. Time from the first telemetry sample includes the input latency of the
+    #     path under test. Native and Proton differ by ~0.22 s, which is 15% of
+    #     the 1.500 s being measured. Hence: relative to move_start_time.
+    #  2. The engines' counters do not mean the same thing (OpenClaw's runs
+    #     0 -> 1500, the original's counts 1500 -> 0) and the original's does not
+    #     start at the instant Claw starts moving. Reading the step off the
+    #     counter put the two Windows builds at ~1.72 s where the original is
+    #     independently known to step at 1.500 s. Hence: off the measured speed,
+    #     which is what the video rig measured too.
+    #
+    # The step is the first point where speed crosses the midpoint between the
+    # two tier means. Speed here is DISPLACEMENT OVER A FIXED TIME WINDOW, not
+    # per-sample dx/dt: the Proton side reads integer positions on a jittery
+    # 200 Hz poll, so adjacent-sample speeds are far too noisy to threshold. An
+    # earlier attempt smoothed per-sample speeds over 5 samples and put the two
+    # Windows builds 0.83 s apart, which the control correctly rejected. Over a
+    # 0.2 s window Claw covers ~54 px, so integer quantisation costs under 2%.
+    tier_step_delay = None
+    if speeds_tier1 and speeds_tier2 and move_start_time is not None:
+        v1 = sum(speeds_tier1) / len(speeds_tier1)
+        v2 = sum(speeds_tier2) / len(speeds_tier2)
+        if v2 > v1 * 1.02:  # a step has to actually exist to be timed
+            threshold = (v1 + v2) / 2.0
+            win = 0.2
+            series = _windowed_speed_series(distinct_frames, win)
+            for t, speed in series:
+                # Attribute the window's speed to its midpoint, otherwise the
+                # crossing is reported a whole window early.
+                if t + win / 2.0 <= move_start_time:
+                    continue
+                if speed >= threshold:
+                    tier_step_delay = (t + win / 2.0) - move_start_time
+                    break
 
     # Jump tracking over all recorded samples based on ground Y baseline and apex displacement
     jumps = []
@@ -328,6 +397,8 @@ def analyze_telemetry(samples: List[TelemetrySample]) -> Dict:
         "tier1_speed_px": round(t1_mean, 1),
         "tier2_speed_px": round(t2_mean, 1),
         "tier_step_t": round(tier_step_time, 3) if tier_step_time else None,
+        "move_start_t": round(move_start_time, 3) if move_start_time else None,
+        "tier_step_delay": round(tier_step_delay, 3) if tier_step_delay else None,
         "jumps": jumps,
     }
 
@@ -527,7 +598,9 @@ def print_metrics_table(target: str, scenario: str, analysis: Dict):
     if analysis.get("tier2_speed_px"):
         print(f" Tier 2 Speed (Sprint):  {analysis['tier2_speed_px']:.1f} px/s ({analysis['tier2_speed_px']/75.0:.2f} m/s)")
     if analysis.get("tier_step_t"):
-        print(f" Sprint Tier Step Time:  {analysis['tier_step_t']:.3f}s")
+        print(f" Sprint Tier Step Time:  {analysis['tier_step_t']:.3f}s (from first sample)")
+    if analysis.get("tier_step_delay"):
+        print(f" Sprint Step Delay:      {analysis['tier_step_delay']:.3f}s (from movement start)")
     if analysis.get("jumps"):
         for i, j in enumerate(analysis["jumps"]):
             print(f" Jump #{i+1}: Airtime = {j['airtime']:.3f}s | Apex Height = {j['height']:.1f} px")
@@ -538,69 +611,152 @@ def print_metrics_table(target: str, scenario: str, analysis: Dict):
         print(f"   CSV:  {analysis['csv_path']}")
     print("=" * 60 + "\n")
 
-def run_compare(scenario: str, level_num: int = 6):
+def _jump_field(field: str):
+    """Extractor for a field of the first jump in an analysis."""
+    def get(analysis: Dict) -> Optional[float]:
+        jumps = analysis.get("jumps") or []
+        return jumps[0][field] if jumps else None
+    return get
+
+def _analysis_field(field: str):
+    """Extractor for a top-level analysis field, treating 0 as 'not measured'."""
+    def get(analysis: Dict) -> Optional[float]:
+        val = analysis.get(field)
+        return val if val else None
+    return get
+
+# The metrics a comparison reports on. `tol` is the absolute tolerance in the
+# metric's own unit; a metric is only shown when every target measured it, so a
+# jump scenario prints no speed rows and vice versa.
+#
+# The SAME tolerance is applied to the control delta (modded - original) as to
+# the parity delta (openclaw - original). That is deliberate: if two builds of
+# the same 1997 engine disagree by as much as the tolerance, then the rig is
+# noisier than the difference it is being asked to resolve, and the parity
+# verdict on that metric carries no information.
+COMPARE_METRICS = [
+    {"label": "Tier 1 Speed (px/s)", "get": _analysis_field("tier1_speed_px"), "fmt": "{:.1f}", "unit": "px/s", "tol": 8.0},
+    {"label": "Tier 2 Speed (px/s)", "get": _analysis_field("tier2_speed_px"), "fmt": "{:.1f}", "unit": "px/s", "tol": 10.0},
+    {"label": "Sprint Step (s)",     "get": _analysis_field("tier_step_delay"), "fmt": "{:.3f}", "unit": "s",   "tol": 0.15},
+    {"label": "Jump Airtime (s)",    "get": _jump_field("airtime"),            "fmt": "{:.3f}", "unit": "s",    "tol": 0.03},
+    {"label": "Jump Height (px)",    "get": _jump_field("height"),             "fmt": "{:.1f}", "unit": "px",   "tol": 5.0},
+]
+
+def _format_delta(delta: float, base: float, unit: str, fmt: str) -> str:
+    """Renders a delta as '+0.008 s (+1.2%)'."""
+    pct = (delta / base * 100.0) if base else 0.0
+    sign_fmt = "{:+" + fmt.strip("{:}") + "}"
+    return f"{sign_fmt.format(delta)} {unit} ({pct:+.1f}%)"
+
+def run_compare(scenario: str, level_num: int = 1, skip_control: bool = False):
+    """Three-way differential parity check.
+
+    Runs all three builds on the same scenario and reports two independent
+    deltas per metric:
+
+      CONTROL  modded - original.  Both are the same 1997 engine (the repack
+               changes no movement physics), so this should be ~0. It measures
+               the rig, not the game: it is the evidence that a gap reported
+               against OpenClaw is real rather than manufactured by the
+               measurement chain.
+
+      PARITY   openclaw - original.  The number the project actually cares
+               about.
+
+    A failing control invalidates the parity verdict for that metric, so the
+    two are reported separately rather than being pooled into one PASS/FAIL.
+    """
+    targets = ["original", "modded", "openclaw"]
+    if skip_control:
+        targets.remove("modded")
+        print("\n!!! --skip-control given: running WITHOUT the modded control. !!!")
+        print("!!! The parity verdict will be uncontrolled and must not be quoted as evidence. !!!")
+
     print(f"\n--- RUNNING DIFFERENTIAL PARITY CHECK: {scenario} (Level {level_num}) ---")
-    
-    # Run original
-    orig_analysis, _ = execute_scenario("original", scenario, level_num=level_num)
-    time.sleep(1.0)
-    
-    # Run openclaw
-    oc_analysis, _ = execute_scenario("openclaw", scenario, level_num=level_num)
-    
-    print("\n" + "=" * 80)
-    print(f" PARITY VERDICT: {scenario.upper()} (LEVEL {level_num})")
-    print("=" * 80)
-    print(f"{'Metric':<22} | {'Original':<10} | {'OpenClaw':<10} | {'Delta':<12} | {'Delta (%)':<10} | {'Status'}")
-    print("-" * 80)
+    print(f"--- Targets: {', '.join(targets)} ---")
 
-    checks = []
+    analyses: Dict[str, Dict] = {}
+    for i, target in enumerate(targets):
+        if i > 0:
+            time.sleep(1.0)
+        try:
+            analyses[target], _ = execute_scenario(target, scenario, level_num=level_num)
+        except Exception as ex:
+            print(f"[{target}] RUN FAILED: {ex}")
+            analyses[target] = {"error": str(ex)}
 
-    # Check Tier 1 Speed
-    o_t1 = orig_analysis.get("tier1_speed_px", 0)
-    oc_t1 = oc_analysis.get("tier1_speed_px", 0)
-    if o_t1 > 0 and oc_t1 > 0:
-        diff_val = oc_t1 - o_t1
-        diff_pct = (diff_val / o_t1) * 100.0
-        status = "PASS" if abs(diff_pct) <= 3.0 else "FAIL"
-        checks.append(status == "PASS")
-        print(f"{'Tier 1 Speed (px/s)':<22} | {o_t1:<10.1f} | {oc_t1:<10.1f} | {diff_val:>+7.1f} px/s | {diff_pct:>+7.1f}%   | {status}")
+    orig = analyses.get("original", {})
+    mod = analyses.get("modded")
+    oc = analyses.get("openclaw", {})
 
-    # Check Tier 2 Speed
-    o_t2 = orig_analysis.get("tier2_speed_px", 0)
-    oc_t2 = oc_analysis.get("tier2_speed_px", 0)
-    if o_t2 > 0 and oc_t2 > 0:
-        diff_val = oc_t2 - o_t2
-        diff_pct = (diff_val / o_t2) * 100.0
-        status = "PASS" if abs(diff_pct) <= 3.0 else "FAIL"
-        checks.append(status == "PASS")
-        print(f"{'Tier 2 Speed (px/s)':<22} | {o_t2:<10.1f} | {oc_t2:<10.1f} | {diff_val:>+7.1f} px/s | {diff_pct:>+7.1f}%   | {status}")
+    width = 128
+    print("\n" + "=" * width)
+    print(f" THREE-WAY PARITY VERDICT: {scenario.upper()} (LEVEL {level_num})")
+    print("=" * width)
+    print(f"{'Metric':<20} | {'Original':>9} | {'Modded':>9} | {'OpenClaw':>9} | "
+          f"{'Control (mod-orig)':>22} | {'Parity (oc-orig)':>22} | {'CTRL':<5} | {'PARITY'}")
+    print("-" * width)
 
-    # Check Jumps
-    o_jumps = orig_analysis.get("jumps", [])
-    oc_jumps = oc_analysis.get("jumps", [])
-    if o_jumps and oc_jumps:
-        o_air = o_jumps[0]["airtime"]
-        oc_air = oc_jumps[0]["airtime"]
-        diff_air = oc_air - o_air
-        diff_pct = (diff_air / o_air) * 100.0 if o_air > 0 else 0.0
-        status = "PASS" if abs(diff_air) <= 0.03 else "FAIL"
-        checks.append(status == "PASS")
-        print(f"{'Jump Airtime (s)':<22} | {o_air:<10.3f} | {oc_air:<10.3f} | {diff_air:>+7.3f} s    | {diff_pct:>+7.1f}%   | {status}")
+    control_checks = []
+    parity_checks = []
+    rows = 0
 
-        o_h = o_jumps[0]["height"]
-        oc_h = oc_jumps[0]["height"]
-        diff_h = oc_h - o_h
-        diff_pct = (diff_h / o_h) * 100.0 if o_h > 0 else 0.0
-        status = "PASS" if abs(diff_h) <= 5.0 else "FAIL"
-        checks.append(status == "PASS")
-        print(f"{'Jump Height (px)':<22} | {o_h:<10.1f} | {oc_h:<10.1f} | {diff_h:>+7.1f} px   | {diff_pct:>+7.1f}%   | {status}")
+    for spec in COMPARE_METRICS:
+        o_val = spec["get"](orig)
+        oc_val = spec["get"](oc)
+        m_val = spec["get"](mod) if mod else None
 
-    print("=" * 80)
-    all_passed = all(checks) if checks else False
-    if all_passed:
+        # Only report a metric the scenario actually exercised on both ends.
+        if o_val is None or oc_val is None:
+            continue
+        rows += 1
+
+        fmt = spec["fmt"]
+        unit = spec["unit"]
+        tol = spec["tol"]
+
+        if m_val is not None:
+            c_delta = m_val - o_val
+            c_ok = abs(c_delta) <= tol
+            control_checks.append(c_ok)
+            c_str = _format_delta(c_delta, o_val, unit, fmt)
+            c_status = "OK" if c_ok else "BAD"
+            m_str = fmt.format(m_val)
+        else:
+            c_str, c_status, m_str = "n/a", "n/a", "n/a"
+
+        p_delta = oc_val - o_val
+        p_ok = abs(p_delta) <= tol
+        parity_checks.append(p_ok)
+        p_str = _format_delta(p_delta, o_val, unit, fmt)
+        p_status = "PASS" if p_ok else "FAIL"
+
+        print(f"{spec['label']:<20} | {fmt.format(o_val):>9} | {m_str:>9} | {fmt.format(oc_val):>9} | "
+              f"{c_str:>22} | {p_str:>22} | {c_status:<5} | {p_status}")
+
+    print("=" * width)
+
+    if rows == 0:
+        print(">>> RESULT: NO METRICS MEASURED - the scenario produced no comparable data <<<\n")
+        return
+
+    control_valid = all(control_checks) if control_checks else None
+    parity_passed = all(parity_checks)
+
+    if control_valid is None:
+        print(">>> CONTROL: ABSENT. The modded build did not produce comparable data.")
+        print(">>> RESULT: UNCONTROLLED. Parity "
+              f"{'checks passed' if parity_passed else 'regression detected'}, but with no control "
+              "this run is not evidence. <<<\n")
+    elif not control_valid:
+        print(">>> CONTROL: FAILED. modded and original are the same 1997 engine and should agree,")
+        print(">>>          so a gap between them means the RIG is wrong, not the game.")
+        print(">>> RESULT: PARITY VERDICT INVALID - fix the measurement before believing it <<<\n")
+    elif parity_passed:
+        print(">>> CONTROL: PASSED (modded agrees with original, so the rig resolves this scenario)")
         print(">>> RESULT: ALL PARITY CHECKS PASSED <<<\n")
     else:
+        print(">>> CONTROL: PASSED (modded agrees with original, so the rig resolves this scenario)")
         print(">>> RESULT: PARITY REGRESSION DETECTED <<<\n")
 
 def main():
@@ -614,9 +770,12 @@ def main():
     p_run.add_argument("--level", type=int, default=1, help="Level number to test on (default: 1)")
 
     # Compare
-    p_comp = subparsers.add_parser("compare", help="Run parity comparison between original and openclaw")
+    p_comp = subparsers.add_parser("compare", help="Three-way parity comparison: original, modded and openclaw")
     p_comp.add_argument("scenario", choices=list(SCENARIOS.keys()), help="Scenario to compare")
     p_comp.add_argument("--level", type=int, default=1, help="Level number to test on (default: 1)")
+    p_comp.add_argument("--skip-control", action="store_true",
+                        help="Skip the modded control run. Faster for a tuning loop, but the "
+                             "resulting verdict is uncontrolled and is not evidence.")
 
     # List
     subparsers.add_parser("list", help="List available scenarios")
@@ -631,7 +790,7 @@ def main():
         analysis, _ = execute_scenario(args.target, args.scenario, level_num=args.level)
         print_metrics_table(args.target, args.scenario, analysis)
     elif args.command == "compare":
-        run_compare(args.scenario, level_num=args.level)
+        run_compare(args.scenario, level_num=args.level, skip_control=args.skip_control)
 
 if __name__ == "__main__":
     main()

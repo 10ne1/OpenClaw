@@ -238,8 +238,27 @@ class ClawProcessReader:
 
         return state
 
+# Install-path fragment that identifies each Windows build. Both builds map an
+# executable called CLAW.EXE at 0x00400000 and both run under sway class
+# "steam_app_0", so the path is the only thing that tells them apart.
+TARGET_PATH_FRAGMENTS = {
+    "original": "original-claw",
+    "modded": "claw-1.4.5.4",
+}
+
 def find_claw_pid(preferred_target: Optional[str] = None) -> Tuple[Optional[int], Optional[str]]:
-    """Scans candidate processes for the actual Wine process with CLAW.EXE mapped at 0x00400000."""
+    """Finds the Wine process with CLAW.EXE mapped at 0x00400000.
+
+    The profile is decided by the INSTALL PATH alone, never by what the caller
+    asked for. A previous version fell back to trusting preferred_target when
+    the path did not match, which meant that asking for 'modded' while the
+    original was still running returned the original's pid labelled 'modded' --
+    so a three-way run whose cleanup had not taken would measure the original
+    twice and report a control that passed by construction.
+
+    Returns (None, None) rather than the wrong process when preferred_target is
+    given and not running.
+    """
     import subprocess
     try:
         out = subprocess.check_output(["pgrep", "-i", "-f", "claw"], text=True)
@@ -247,6 +266,7 @@ def find_claw_pid(preferred_target: Optional[str] = None) -> Tuple[Optional[int]
     except Exception:
         pids = []
 
+    found = []
     for pid in pids:
         maps_path = f"/proc/{pid}/maps"
         if not os.path.exists(maps_path):
@@ -254,14 +274,22 @@ def find_claw_pid(preferred_target: Optional[str] = None) -> Tuple[Optional[int]
         try:
             with open(maps_path, "r") as f:
                 for line in f:
-                    if "00400000" in line and ("CLAW.EXE" in line or "CLAW.exe" in line):
-                        if "original-claw" in line or preferred_target == "original":
-                            return pid, "original"
-                        elif "claw-1.4.5.4" in line or preferred_target == "modded":
-                            return pid, "modded"
+                    if "00400000" not in line or "claw.exe" not in line.lower():
+                        continue
+                    for name, fragment in TARGET_PATH_FRAGMENTS.items():
+                        if fragment in line:
+                            found.append((pid, name))
+                    break
         except Exception:
             pass
-    return None, None
+
+    if preferred_target:
+        for pid, name in found:
+            if name == preferred_target:
+                return pid, name
+        return None, None
+
+    return found[0] if found else (None, None)
 
 if __name__ == "__main__":
     target = sys.argv[1] if len(sys.argv) > 1 else None
