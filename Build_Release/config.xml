@@ -57,12 +57,15 @@
   <GlobalOptions>
     <!-- Physics values below are in Box2D metres; METERS_TO_PIXELS is 75, so
          multiply by 75 to compare against the original game's pixel units. -->
-    <!-- Governs the RISE only. The rise is velocity-clamped, so its duration is
-         set by MaxJumpHeight and this value alone -- gravityScale does not enter
-         into it, and only affects the fall. Measured at 8.8: a 145 px rise took
-         0.225s, so 8.8 * (0.225 / 0.36) ~= 5.5 stretches it to the original's
-         ~0.36s rise. 5.5 * 75 = 412 px/s, against 660 px/s before. -->
-    <MaxJumpSpeed>5.6</MaxJumpSpeed>
+    <!-- The CAP on the jump rise, which now ramps up from JumpStartSpeed
+         rather than holding one speed (see JumpHoldAcceleration below). Still
+         governs the rise only: gravityScale affects the fall alone.
+
+         Was 5.6 as a constant, chosen so that 5.6 * 75 = 420 px/s matched the
+         original's AVERAGE rise. That average was right and the profile was
+         not -- the original starts nearer 355 px/s and finishes nearer 490 --
+         so this is now the top of that ramp. -->
+    <MaxJumpSpeed>6.5</MaxJumpSpeed>
     <!-- 13.33 = the original's 1000 px/s fall cap / 75. Was 14.0, i.e. 1050
          px/s, 5% too fast. The original's cap is documented by CrazyHook's
          SetClawFallSpeedCap. -->
@@ -82,12 +85,25 @@
     <RunSpeed>3.57</RunSpeed>
     <RunningSpeed>4.41</RunningSpeed>
     <RunningSpeedTime>1500</RunningSpeedTime>
-    <!-- Releasing the jump button before the apex clamps the remaining upward
-         velocity to this, which is what produces the short hop. DERIVED by
-         calibration (3.90 * 75 = 293 px/s), not a documented original value,
-         but the model is confirmed: at a 20 ms hold, the rise so far plus this
-         speed's coast predicts 25 px and the hop sweep measured 21-25. -->
-    <EarlyJumpReleaseSpeed>3.90</EarlyJumpReleaseSpeed>
+    <!-- Releasing the jump button early keeps this FRACTION of Claw's current
+         upward velocity. MEASURED on the original: its rise velocity at the
+         moment of release against the apex it then reached gives 0.65 / 0.70 /
+         0.75 / 0.68 over holds of 100/150/200/250 ms.
+
+         Replaces <EarlyJumpReleaseSpeed>, which clamped to a fixed 3.90 m/s.
+         The two are indistinguishable while the rise runs at one speed
+         (3.90 / 5.5 = 0.709, this same fraction), which is why the old form
+         looked right; once the rise accelerates a fixed clamp throws the extra
+         speed away. -->
+    <EarlyJumpReleaseFactor>0.70</EarlyJumpReleaseFactor>
+    <!-- The jump ACCELERATES while held: Claw leaves the ground at
+         JumpStartSpeed and gains JumpHoldAcceleration per second until
+         MaxJumpSpeed caps him. MEASURED on the original, whose per-frame rise
+         over a full jump runs 6,6,5,6,6,7,7,7,8,8,8,7,9,8,8,8 px at 60 Hz --
+         355 px/s building to ~490. MaxJumpSpeed is therefore the ramp's CAP
+         now, not the constant it used to be. -->
+    <JumpStartSpeed>5.07</JumpStartSpeed>
+    <JumpHoldAcceleration>8.19</JumpHoldAcceleration>
     <!-- Apex of the shortest possible jump, in pixels: the clamp above is
          suppressed until Claw is high enough that it can still reach this.
          MEASURED, not derived -- `claw-test.py hop-sweep` returns exactly

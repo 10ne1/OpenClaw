@@ -139,12 +139,30 @@ struct GlobalOptions
         runSpeed = 3.57f;           // walk
         runningSpeed = 4.41f;       // after runningSpeedTime
         runningSpeedTime = 1500;
-        // Upward velocity Claw is clamped to when the jump button is released
-        // before the apex; this is what produces the short hop. DERIVED by
-        // calibration, not a documented original value -- but the model behind
-        // it is confirmed: at a 20 ms hold, 8 px of rise plus this speed's
-        // coast predicts 25 px and the sweep measured 21-25.
-        earlyJumpReleaseSpeed = 3.90f;
+        // Releasing the jump button early keeps this FRACTION of Claw's
+        // current upward velocity. MEASURED on the original: reading its rise
+        // velocity at the moment of release against the apex it then reached,
+        // over holds of 100/150/200/250 ms, the retained fraction comes out at
+        // 0.65 / 0.70 / 0.75 / 0.68.
+        //
+        // This replaces the old <EarlyJumpReleaseSpeed>, which clamped to a
+        // fixed 3.90 m/s. The two are indistinguishable while the rise is at a
+        // constant speed -- 3.90 / 5.5 is 0.709, this same fraction -- and
+        // that is exactly why the old form looked right. Once the rise
+        // accelerates (below), a fixed clamp throws away the extra speed and
+        // the hop stops tracking the original.
+        earlyJumpReleaseFactor = 0.70f;
+        // The jump ACCELERATES while the button is held: Claw leaves the
+        // ground at jumpStartSpeed and gains jumpHoldAcceleration until
+        // maxJumpSpeed caps him. MEASURED on the original, whose per-frame
+        // rise over a full jump runs 6,6,5,6,6,7,7,7,8,8,8,7,9,8,8,8 px at
+        // 60 Hz -- 355 px/s climbing to ~490, not the flat rise OpenClaw had.
+        //
+        // Its own fall over the same trace is clean ballistic (0 to 765 px/s
+        // at ~2300 px/s^2), which is what rules out a sprite-anchor artefact:
+        // the same anchor reads correctly going down.
+        jumpStartSpeed = 5.07f;         // 380 px/s
+        jumpHoldAcceleration = 8.19f;   // 614 px/s^2
         // Apex of the shortest possible jump, in pixels. MEASURED on both
         // Windows builds with `claw-test.py hop-sweep`: every jump-button hold
         // from 20 to 65 ms returns exactly 45.0 px, and only above that does
@@ -180,7 +198,9 @@ struct GlobalOptions
     float runSpeed;
     float runningSpeed;
     int runningSpeedTime;
-    float earlyJumpReleaseSpeed;
+    float earlyJumpReleaseFactor;
+    float jumpStartSpeed;
+    float jumpHoldAcceleration;
     float minJumpHeight;
     double clawGravityScale;
     int clawBodyHeight;

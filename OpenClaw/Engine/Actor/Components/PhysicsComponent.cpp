@@ -39,6 +39,8 @@ PhysicsComponent::PhysicsComponent() :
     m_IgnoreJump(false),
     m_HeightInAir(20),
     m_JumpStartY(0.0),
+    m_JumpHoldMs(0),
+    m_JumpWasCut(false),
     m_pControllableComponent(nullptr),
     m_pPhysics(nullptr),
     m_pTopLadderContact(NULL),
@@ -287,6 +289,15 @@ TiXmlElement* PhysicsComponent::VGenerateXml()
 // since I dont know how to properly implement character control system. I really am aware that this
 // horrible state machine is pretty far from being acceptable. Given time this should be refactored.
 //
+double PhysicsComponent::_JumpDriveSpeed() const
+{
+    const GlobalOptions* pOptions = g_pApp->GetGlobalOptions();
+    const double cap = fabs(pOptions->maxJumpSpeed);
+    const double speed = fabs(pOptions->jumpStartSpeed) +
+        fabs(pOptions->jumpHoldAcceleration) * (m_JumpHoldMs / 1000.0);
+    return speed > cap ? cap : speed;
+}
+
 void PhysicsComponent::VUpdate(uint32 msDiff)
 {
     // Just move this to ClawControllerComponent update......................
@@ -314,6 +325,8 @@ void PhysicsComponent::VUpdate(uint32 msDiff)
     if (IsOnGround() && GetVelocity().y >= 0)
     {
         m_JumpStartY = m_pOwner->GetPositionComponent()->GetY();
+        m_JumpHoldMs = 0;
+        m_JumpWasCut = false;
     }
 
     /*LOG("Jumping: " + ToStr((m_IsJumping)) + ", Falling: " + ToStr(m_IsFalling) + ", JumpHeight: " + ToStr(m_HeightInAir) + ", NumFootContacts: " + ToStr(m_NumFootContacts));
@@ -639,13 +652,16 @@ set_velocity:
 
         double ySpeed = m_CurrentSpeed.y;
 
-        // Upward velocity Claw is clamped to when the jump button is released
-        // before the apex -- this is what produces the short hop. Read from
-        // config rather than hardcoded (it appeared as a bare -3.90 twice
-        // below), so calibrating it does not need a rebuild. Same reason
-        // MaxJumpSpeed was moved into config in a8eb5b9.
-        const double earlyReleaseSpeed =
-            -1.0 * fabs(g_pApp->GetGlobalOptions()->earlyJumpReleaseSpeed);
+        // The jump ACCELERATES while it is being driven. Claw leaves the ground
+        // at jumpStartSpeed and gains jumpHoldAcceleration per second until
+        // maxJumpSpeed caps him, rather than holding one speed the whole way
+        // up. Measured on the original -- its per-frame rise over a full jump
+        // runs 6,6,5,6,6,7,7,7,8,8,8,7,9,8,8,8 px at 60 Hz, i.e. 355 px/s
+        // building to ~490 -- and it is what makes a mid-length tap land where
+        // the original's does: at 150 ms both engines are at the same HEIGHT,
+        // but the original is travelling ~50 px/s faster, and that difference
+        // is the whole of the gap in the apex that follows.
+        const double jumpDriveSpeed = _JumpDriveSpeed();
 
         // Minimum jump height: how far Claw must already have climbed before
         // releasing the button is allowed to cut the jump.
@@ -664,42 +680,36 @@ set_velocity:
         // earlyJumpReleaseSpeed had been attempting.
         //
         // The floor is enforced by CONTINUING the jump, not by withholding the
-        // clamp. Withholding it does nothing: the clamp can only ever slow
-        // Claw down, and it is conditional on him still rising faster than
-        // earlyReleaseSpeed, which after a release is true for barely 19 px of
-        // rise. Past that Box2D's gravity has already brought him under the
-        // clamp speed and the branch is a no-op, so a short tap simply coasts
-        // ballistically to wherever it reaches -- 41 px, measured.
+        // cut. Withholding it does nothing: the cut can only ever slow Claw
+        // down, and after a release gravity brings him under any fixed cut
+        // speed within about 19 px of rise, past which the branch is a no-op.
+        // A short tap then simply coasts ballistically to wherever it reaches
+        // -- 41 px, measured, against the original's 45.
         //
-        // So below the gate the jump is driven at full maxJumpSpeed as if the
-        // button were still held, and the clamp takes over at the gate.
+        // Rather than deriving a height to gate on, the test is stated as the
+        // apex Claw WOULD reach if the jump were cut on this frame:
         //
-        // The config value is the floor on the APEX, and the gate sits one
-        // clamp-coast below it, because the clamp does not stop Claw either: it
-        // leaves him rising at earlyReleaseSpeed and he travels
+        //     apex = ascent + (factor * velocity)^2 / (2 * g)
         //
-        //     coast = earlyReleaseSpeed^2 / (2 * g)
-        //
-        // further before gravity turns him over. Gating at minJumpHeight itself
-        // would overshoot the floor by exactly that coast. Subtracting it puts
-        // the apex on minJumpHeight and keeps it there if either constant is
-        // retuned.
+        // and the cut is withheld while that falls short of minJumpHeight.
+        // Written this way it needs no algebra against the rise profile and
+        // stays correct now that the rise accelerates -- an earlier version
+        // computed a fixed gate height from a constant rise speed, which the
+        // acceleration would have invalidated.
         const double clawGravity = WORLD_GRAVITY * m_GravityScale;
-        const double coastPixels = clawGravity > 0.0
-            ? (earlyReleaseSpeed * earlyReleaseSpeed) / (2.0 * clawGravity) * METERS_TO_PIXELS
-            : 0.0;
-        // Written long-hand: SharedDefines.h defines a `max` macro, which
-        // breaks any qualified std::max in this translation unit.
-        double earlyReleaseGate = g_pApp->GetGlobalOptions()->minJumpHeight - coastPixels;
-        if (earlyReleaseGate < 0.0)
-        {
-            earlyReleaseGate = 0.0;
-        }
 
         // How far Claw has climbed in the current jump. Screen y grows
         // downward, so an ascent is a positive difference.
         const double jumpAscent =
             m_JumpStartY - m_pOwner->GetPositionComponent()->GetY();
+
+        const double retainedSpeed =
+            fabs(velocity.y) * fabs(g_pApp->GetGlobalOptions()->earlyJumpReleaseFactor);
+        const double apexIfCutNow = clawGravity > 0.0
+            ? jumpAscent + (retainedSpeed * retainedSpeed) / (2.0 * clawGravity) * METERS_TO_PIXELS
+            : jumpAscent;
+        const bool belowMinJumpHeight =
+            apexIfCutNow < g_pApp->GetGlobalOptions()->minJumpHeight;
 
         if (m_pOwner->GetName() == "Claw")
         {
@@ -707,22 +717,18 @@ set_velocity:
         }
         if (ySpeed < 0 && !m_IgnoreJump)
         {
-            // Read the jump speed from config rather than hardcoding it.
-            //
-            // maxJumpSpeed is applied again as a clamp further down in this
-            // same function, so with a literal here <MaxJumpSpeed> only ever
-            // took effect DOWNWARD from 8.8: any larger value was silently
-            // capped by this line and did nothing at all. Behaviour is
-            // unchanged for any value <= 8.8, including the 5.5 currently set.
-            SetVelocity(Point(velocity.x,
-                -1.0 * fabs(g_pApp->GetGlobalOptions()->maxJumpSpeed)));
+            // Button held: drive the jump at the ramped speed. maxJumpSpeed is
+            // the CAP on that ramp, and is applied again as a clamp further
+            // down in this same function.
+            m_JumpHoldMs += msDiff;
+            SetVelocity(Point(velocity.x, -1.0 * jumpDriveSpeed));
         }
         else if (ySpeed < 0 && m_IgnoreJump)
         {
             m_CurrentSpeed.y = 0;
         }
-        // Button released, but the minimum jump height is not reached yet:
-        // keep driving the jump as though it were still held.
+        // Button released, but cutting the jump now would land below
+        // minJumpHeight: keep driving it as though it were still held.
         //
         // The ascent is measured against m_JumpStartY, NOT m_HeightInAir --
         // see the note on that member. m_HeightInAir stops advancing the
@@ -736,14 +742,22 @@ set_velocity:
         // again for that jump. m_IsJumping and !m_bIsForcedUp keep it off
         // rises that are not his own jump: ropes, elevators, springboards.
         else if (ySpeed >= 0 && velocity.y < 0 && m_IsJumping && !m_bIsForcedUp &&
-                 jumpAscent < earlyReleaseGate && jumpAscent < m_MaxJumpHeight)
+                 !m_JumpWasCut && belowMinJumpHeight && jumpAscent < m_MaxJumpHeight)
         {
-            SetVelocity(Point(velocity.x,
-                -1.0 * fabs(g_pApp->GetGlobalOptions()->maxJumpSpeed)));
+            m_JumpHoldMs += msDiff;
+            SetVelocity(Point(velocity.x, -1.0 * jumpDriveSpeed));
         }
-        else if (velocity.y < earlyReleaseSpeed && ySpeed >= 0)
+        // Button released above the floor: keep a FRACTION of what Claw is
+        // doing, rather than clamping him to a fixed speed. Once per jump --
+        // m_JumpWasCut exists because a proportional cut, unlike the fixed
+        // clamp it replaces, is not self-limiting: reapplying it every frame
+        // would decay the ascent to nothing instead of stopping at one cut.
+        else if (ySpeed >= 0 && velocity.y < 0 && m_IsJumping && !m_bIsForcedUp &&
+                 !m_JumpWasCut)
         {
-            SetVelocity(Point(velocity.x, earlyReleaseSpeed));
+            m_JumpWasCut = true;
+            SetVelocity(Point(velocity.x,
+                velocity.y * fabs(g_pApp->GetGlobalOptions()->earlyJumpReleaseFactor)));
         }
         velocity = GetVelocity();
 

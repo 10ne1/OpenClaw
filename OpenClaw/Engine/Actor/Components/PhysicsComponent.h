@@ -193,6 +193,15 @@ private:
     // useless for anything that has to keep measuring after the release --
     // which the minimum jump height does.
     double m_JumpStartY;
+    // How long the current jump has been driven, and whether its one
+    // proportional cut has already been spent. Both reset on the ground.
+    uint32 m_JumpHoldMs;
+    bool m_JumpWasCut;
+
+    // Upward speed the jump is driven at right now: jumpStartSpeed plus
+    // jumpHoldAcceleration for as long as it has been held, capped at
+    // maxJumpSpeed.
+    double _JumpDriveSpeed() const;
     int m_ForcedUpHeight;
 
     b2Contact* m_pTopLadderContact;
