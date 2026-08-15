@@ -282,10 +282,195 @@ int32 BaseGameApp::Run()
     return 0;
 }
 
+//---------------------------------------------------------------------------------------------------------------------
+// Gamepad support
+//
+// OpenClaw has no controller code of its own: SDL was initialised without
+// SDL_INIT_GAMECONTROLLER and OnEvent handles only keyboard, mouse and touch.
+// Rather than teach every game view about controller events, the pad is
+// translated into the synthetic key events the game already understands. That
+// is the same approach the Android touch controls take -- see
+// ActorController::OnTap, which calls VOnKeyDown(SDLK_LALT) directly -- and it
+// means menus, console and gameplay all work without touching them.
+//
+// SDL's button names here are LABEL-based, not positional: SDL_CONTROLLER_
+// BUTTON_A is the button physically printed A on the pad. SDL applies its
+// Nintendo button-label mapping for this controller, so do not "correct" this
+// table on the assumption that SDL A means the bottom button -- it does not.
+// Verified by testing, after the positional assumption produced swapped
+// jump/attack.
+//
+// The layout mirrors the Wine build's bindings (see ~/Games/claw.sh) so both
+// versions play the same:
+//
+//   A  -> LCTRL   attack (sword)
+//   B  -> SPACE   jump
+//   X  -> unmapped
+//   Y  -> unmapped
+//   L  -> LSHIFT  change ammo type
+//   R  -> LALT    fire projectile
+//   +  -> ESCAPE  menu
+//   D-pad and left stick -> arrow keys
+//
+// X and Y are deliberately unmapped, for different reasons:
+//   X is "throw" in the original, and OpenClaw has no throw action at all.
+//   Y would be "pistol attack", but OpenClaw cannot fire a *specific* weapon.
+//
+// TODO: per-weapon fire buttons, to match the original's separate Pistol /
+// Magic / Dynamite Attack bindings and give Y a job.
+//
+// OpenClaw only models cycle-then-fire: ActionType is just {Fire, Attack,
+// Change_Ammo_Type}, and Fire always uses whatever ammo is active. Misleadingly,
+// EventData_Request_Change_Ammo_Type already takes an ammoType argument -- but
+// ClawGameLogic::RequestChangeAmmoTypeDelegate ignores it completely and
+// unconditionally does (active + 1) % AmmoType_Max.
+//
+// Sketch:
+//   1. Honour that argument: when it is not AmmoType_Max, pass it to
+//      AmmoComponent::SetActiveAmmo instead of cycling. ~3 lines.
+//   2. Give ActorController keys for select-and-fire, the way SDLK_LSHIFT maps
+//      to ActionType_Change_Ammo_Type today. The synthetic-key approach used
+//      here cannot carry "which ammo", so the action has to exist first -- a
+//      keycode alone is not enough.
+// Then map Y to pistol, and the spare buttons to magic and dynamite.
+//---------------------------------------------------------------------------------------------------------------------
+
+static SDL_GameController* s_pGameController = NULL;
+
+static SDL_Keycode GamepadButtonToKey(Uint8 button)
+{
+    switch (button)
+    {
+        case SDL_CONTROLLER_BUTTON_A:             return SDLK_LCTRL;
+        case SDL_CONTROLLER_BUTTON_B:             return SDLK_SPACE;
+        case SDL_CONTROLLER_BUTTON_X:             return SDLK_UNKNOWN;
+        case SDL_CONTROLLER_BUTTON_Y:             return SDLK_UNKNOWN;
+        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:  return SDLK_LSHIFT;
+        case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: return SDLK_LALT;
+        case SDL_CONTROLLER_BUTTON_START:         return SDLK_ESCAPE;
+        case SDL_CONTROLLER_BUTTON_DPAD_UP:       return SDLK_UP;
+        case SDL_CONTROLLER_BUTTON_DPAD_DOWN:     return SDLK_DOWN;
+        case SDL_CONTROLLER_BUTTON_DPAD_LEFT:     return SDLK_LEFT;
+        case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:    return SDLK_RIGHT;
+        default:                                  return SDLK_UNKNOWN;
+    }
+}
+
+// Push a synthetic key so it flows through the normal SDL_KEYDOWN / SDL_KEYUP
+// path below and reaches every view exactly as a real keypress would.
+static void PushSyntheticKey(SDL_Keycode key, bool pressed)
+{
+    if (key == SDLK_UNKNOWN)
+    {
+        return;
+    }
+
+    SDL_Event ev;
+    SDL_zero(ev);
+    ev.type = pressed ? SDL_KEYDOWN : SDL_KEYUP;
+    ev.key.state = pressed ? SDL_PRESSED : SDL_RELEASED;
+    ev.key.repeat = 0;
+    ev.key.keysym.sym = key;
+    ev.key.keysym.scancode = SDL_GetScancodeFromKey(key);
+    SDL_PushEvent(&ev);
+}
+
+// Analog stick -> arrow keys. The two thresholds differ deliberately: a
+// direction engages at ON and only releases once the stick falls back past the
+// lower OFF value, so a stick resting near the boundary cannot chatter out a
+// stream of press/release pairs.
+static void UpdateAxisAsKeys(Sint16 value, SDL_Keycode negKey, SDL_Keycode posKey,
+    bool& negHeld, bool& posHeld)
+{
+    static const int AXIS_ON = 16000;
+    static const int AXIS_OFF = 10000;
+
+    if (!negHeld && value < -AXIS_ON)
+    {
+        negHeld = true;
+        PushSyntheticKey(negKey, true);
+    }
+    else if (negHeld && value > -AXIS_OFF)
+    {
+        negHeld = false;
+        PushSyntheticKey(negKey, false);
+    }
+
+    if (!posHeld && value > AXIS_ON)
+    {
+        posHeld = true;
+        PushSyntheticKey(posKey, true);
+    }
+    else if (posHeld && value < AXIS_OFF)
+    {
+        posHeld = false;
+        PushSyntheticKey(posKey, false);
+    }
+}
+
 void BaseGameApp::OnEvent(SDL_Event& event)
 {
+    // Stick state has to persist between events; SDL only reports an axis when
+    // it moves, so the held flags cannot be recomputed from a single event.
+    static bool s_LeftHeld = false;
+    static bool s_RightHeld = false;
+    static bool s_UpHeld = false;
+    static bool s_DownHeld = false;
+
     switch (event.type)
     {
+        case SDL_CONTROLLERDEVICEADDED:
+        {
+            if (s_pGameController == NULL)
+            {
+                s_pGameController = SDL_GameControllerOpen(event.cdevice.which);
+                if (s_pGameController != NULL)
+                {
+                    LOG("Gamepad connected: " + std::string(SDL_GameControllerName(s_pGameController)));
+                }
+                else
+                {
+                    LOG_ERROR("Failed to open gamepad: " + std::string(SDL_GetError()));
+                }
+            }
+            break;
+        }
+
+        case SDL_CONTROLLERDEVICEREMOVED:
+        {
+            if (s_pGameController != NULL &&
+                event.cdevice.which == SDL_JoystickInstanceID(
+                    SDL_GameControllerGetJoystick(s_pGameController)))
+            {
+                SDL_GameControllerClose(s_pGameController);
+                s_pGameController = NULL;
+                LOG("Gamepad disconnected");
+            }
+            break;
+        }
+
+        case SDL_CONTROLLERBUTTONDOWN:
+        case SDL_CONTROLLERBUTTONUP:
+        {
+            PushSyntheticKey(GamepadButtonToKey(event.cbutton.button),
+                event.type == SDL_CONTROLLERBUTTONDOWN);
+            break;
+        }
+
+        case SDL_CONTROLLERAXISMOTION:
+        {
+            // SDL's Y axis is negative upwards, hence UP as the "negative" key.
+            if (event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX)
+            {
+                UpdateAxisAsKeys(event.caxis.value, SDLK_LEFT, SDLK_RIGHT, s_LeftHeld, s_RightHeld);
+            }
+            else if (event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY)
+            {
+                UpdateAxisAsKeys(event.caxis.value, SDLK_UP, SDLK_DOWN, s_UpHeld, s_DownHeld);
+            }
+            break;
+        }
+
         case SDL_QUIT:
         case SDL_APP_TERMINATING:
         {
@@ -774,7 +959,7 @@ bool BaseGameApp::InitializeDisplay(GameOptions& gameOptions)
 {
     LOG(">>>>> Initializing display...");
 
-    if (SDL_Init(SDL_INIT_TIMER | SDL_INIT_AUDIO | SDL_INIT_VIDEO) != 0)
+    if (SDL_Init(SDL_INIT_TIMER | SDL_INIT_AUDIO | SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0)
     {
         LOG_ERROR("Failed to initialize SDL2 library. Error: %s" + std::string(SDL_GetError()));
         return false;
