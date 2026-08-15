@@ -843,6 +843,10 @@ bool BaseGameApp::LoadGameOptions(const char* inConfigFile)
             pGlobalOptionsRootElem->FirstChildElement("PlatformSpeedModifier"));
         ParseValueFromXmlElem(&m_GlobalOptions.runSpeed,
             pGlobalOptionsRootElem->FirstChildElement("RunSpeed"));
+        ParseValueFromXmlElem(&m_GlobalOptions.runningSpeed,
+            pGlobalOptionsRootElem->FirstChildElement("RunningSpeed"));
+        ParseValueFromXmlElem(&m_GlobalOptions.runningSpeedTime,
+            pGlobalOptionsRootElem->FirstChildElement("RunningSpeedTime"));
         ParseValueFromXmlElem(&m_GlobalOptions.powerupRunSpeed,
             pGlobalOptionsRootElem->FirstChildElement("PowerupRunSpeed"));
         ParseValueFromXmlElem(&m_GlobalOptions.maxJumpHeight,

@@ -131,7 +131,14 @@ struct GlobalOptions
         maxFallSpeed = 14.0;
         idleSoundQuoteIntervalMs = 15000;
         platformSpeedModifier = 0.015;
-        runSpeed = 4.5f;
+        // Two-tier movement, matching the 1997 original: Claw walks, and only
+        // after runningSpeedTime of CONTINUOUS movement does the faster
+        // running speed take over. Measured on the original (and confirmed on
+        // the 1.4.5.4 repack): 268 px/s, then 331 px/s, stepping at 1500ms to
+        // the millisecond. Divided by METERS_TO_PIXELS (75) for Box2D.
+        runSpeed = 3.57f;           // walk
+        runningSpeed = 4.41f;       // after runningSpeedTime
+        runningSpeedTime = 1500;
         powerupRunSpeed = 5.5f;
         maxJumpHeight = 150;
         powerupMaxJumpHeight = 200;
@@ -153,6 +160,8 @@ struct GlobalOptions
     int idleSoundQuoteIntervalMs;
     double platformSpeedModifier;
     float runSpeed;
+    float runningSpeed;
+    int runningSpeedTime;
     float powerupRunSpeed;
     float maxJumpHeight;
     float powerupMaxJumpHeight;

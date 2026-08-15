@@ -32,6 +32,8 @@ PhysicsComponent::PhysicsComponent() :
     m_IsStopped(false),
     m_IsRunning(false),
     m_Direction(Direction_Right),
+    m_RunningSpeedTimerMs(0),
+    m_RunSpeedDirection(Direction_Right),
     m_IsFalling(false),
     m_IsJumping(false),
     m_IgnoreJump(false),
@@ -641,7 +643,40 @@ set_velocity:
 
         if (fabs(m_CurrentSpeed.x) > DBL_EPSILON)
         {
+            // Two-tier movement, matching the 1997 original: walk first, and
+            // only after runningSpeedTime of CONTINUOUS movement in the same
+            // direction does the faster running speed take over.
+            //
+            // Measured on the original and confirmed on the 1.4.5.4 repack:
+            //   268 px/s, stepping to 331 px/s at 1500ms to the millisecond
+            //   stopping        -> resets
+            //   turning around  -> resets (and the tier is re-earned)
+            //   JUMPING         -> does NOT reset
+            //
+            // The jump case needs no special handling: Claw keeps holding the
+            // direction while airborne, so m_CurrentSpeed.x stays non-zero and
+            // the timer simply keeps accumulating. This is also why the timer
+            // cannot key off m_IsRunning, which is forced false while jumping.
+            Direction moveDir = m_CurrentSpeed.x < 0 ? Direction_Left : Direction_Right;
+            if (moveDir != m_RunSpeedDirection)
+            {
+                m_RunSpeedDirection = moveDir;
+                m_RunningSpeedTimerMs = 0;
+            }
+            else
+            {
+                m_RunningSpeedTimerMs += msDiff;
+            }
+
             double runSpeed = g_pApp->GetGlobalOptions()->runSpeed;
+            if ((int)m_RunningSpeedTimerMs >= g_pApp->GetGlobalOptions()->runningSpeedTime)
+            {
+                runSpeed = g_pApp->GetGlobalOptions()->runningSpeed;
+            }
+
+            // Catnip overrides both tiers. Whether the original's catnip speed
+            // is itself two-tiered was never measured, so this keeps the
+            // pre-existing single-speed behaviour rather than inventing one.
             if (auto pPowerupComp = MakeStrongPtr(m_pOwner->GetComponent<PowerupComponent>()))
             {
                 if (pPowerupComp->HasPowerup(PowerupType_Catnip))
@@ -653,6 +688,8 @@ set_velocity:
         }
         else
         {
+            // Standing still resets the tier -- measured.
+            m_RunningSpeedTimerMs = 0;
             SetVelocity(Point(0, velocity.y));
         }
 

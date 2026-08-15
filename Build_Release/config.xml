@@ -67,6 +67,21 @@
          px/s, 5% too fast. The original's cap is documented by CrazyHook's
          SetClawFallSpeedCap. -->
     <MaxFallSpeed>13.33</MaxFallSpeed>
+    <!-- Two-tier movement, matching the 1997 original. Claw walks at RunSpeed,
+         and only after RunningSpeedTime of CONTINUOUS movement in one direction
+         does RunningSpeed take over. Measured on the original and confirmed on
+         the 1.4.5.4 repack: 268 px/s stepping to 331 px/s at 1500ms exactly.
+         Divide px/s by METERS_TO_PIXELS (75) to get these numbers.
+
+         Before this existed OpenClaw ran at a flat 4.5 (337 px/s) from the very
+         first frame of input -- i.e. permanently at the original's SPRINT
+         speed, 27% too fast from a standing start and with no acceleration at
+         all. That was the main reason it felt too fast.
+
+         Stopping or turning around resets the timer; jumping does not. -->
+    <RunSpeed>3.57</RunSpeed>
+    <RunningSpeed>4.41</RunningSpeed>
+    <RunningSpeedTime>1500</RunningSpeedTime>
     <IdleSoundQuoteInterval>15000</IdleSoundQuoteInterval>
     <PlatformSpeedModifier>0.015</PlatformSpeedModifier>
     <!-- The original's normal jump height, per CrazyHook's SetNormalJumpHeight

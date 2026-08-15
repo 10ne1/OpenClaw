@@ -137,6 +137,16 @@ private:
     bool m_IsRunning;
     Direction m_Direction;
 
+    // Two-tier movement speed, as the 1997 original does it: time spent moving
+    // continuously in one direction, and the direction that time was earned in.
+    //
+    // NOTE m_IsRunning above is NOT usable for this. It is animation state and
+    // is forced false whenever m_IsJumping || m_IsFalling -- but measurement
+    // shows a jump must PRESERVE the accumulated time, so keying off it would
+    // reset the tier on every jump. This keys off m_CurrentSpeed.x instead.
+    uint32 m_RunningSpeedTimerMs;
+    Direction m_RunSpeedDirection;
+
     bool m_IsFalling;
     bool m_IsJumping;
     float m_HeightInAir;
