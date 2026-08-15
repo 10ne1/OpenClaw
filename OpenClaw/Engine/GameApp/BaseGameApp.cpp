@@ -73,6 +73,10 @@ bool BaseGameApp::Initialize(int argc, char** argv)
             m_DebugOptions.bSkipMenu = true;
             m_DebugOptions.skipMenuToLevel = std::atoi(argv[++i]);
         }
+        else if (arg == "--no-enemies")
+        {
+            m_DebugOptions.noEnemies = true;
+        }
     }
 
     RegisterEngineEvents();

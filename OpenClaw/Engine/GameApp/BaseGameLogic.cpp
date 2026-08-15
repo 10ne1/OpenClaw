@@ -322,8 +322,42 @@ bool BaseGameLogic::VLoadGame(const char* xmlLevelResource)
         pActorElem != NULL;
         pActorElem = pActorElem->NextSiblingElement("Actor"))
     {
-        //LOG("Creating actor: " + std::string(pActorElem->Attribute("Type")));
-        //if (std::string(pActorElem->Attribute("Type")) != "Plane") break;
+        if (g_pApp->GetDebugOptions()->noEnemies)
+        {
+            const char* pType = pActorElem->Attribute("Type");
+            const char* pParent = pActorElem->Attribute("Parent");
+            std::string tStr = pType ? pType : "";
+            std::string pStr = pParent ? pParent : "";
+            if (pStr.find("BaseEnemy") != std::string::npos ||
+                pStr.find("Boss") != std::string::npos ||
+                pStr.find("Projectile") != std::string::npos ||
+                tStr.find("Enemy") != std::string::npos ||
+                tStr.find("Guard") != std::string::npos ||
+                tStr.find("Officer") != std::string::npos ||
+                tStr.find("Soldier") != std::string::npos ||
+                tStr.find("Rat") != std::string::npos ||
+                tStr.find("Seagull") != std::string::npos ||
+                tStr.find("Robber") != std::string::npos ||
+                tStr.find("CutThroat") != std::string::npos ||
+                tStr.find("Chameleon") != std::string::npos ||
+                tStr.find("Crab") != std::string::npos ||
+                tStr.find("PegLeg") != std::string::npos ||
+                tStr.find("Mercat") != std::string::npos ||
+                tStr.find("Siren") != std::string::npos ||
+                tStr.find("Tiger") != std::string::npos ||
+                tStr.find("Bear") != std::string::npos ||
+                tStr.find("RedTail") != std::string::npos ||
+                tStr.find("Gabriel") != std::string::npos ||
+                tStr.find("Wolvington") != std::string::npos ||
+                tStr.find("Marrow") != std::string::npos ||
+                tStr.find("Aquatis") != std::string::npos ||
+                tStr.find("Cannon") != std::string::npos ||
+                tStr.find("Spike") != std::string::npos ||
+                tStr.find("Katherine") != std::string::npos)
+            {
+                continue;
+            }
+        }
         StrongActorPtr pActor = VCreateActor(pActorElem, NULL);
         if (pActor)
         {
