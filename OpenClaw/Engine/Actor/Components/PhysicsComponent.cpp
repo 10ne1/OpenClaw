@@ -623,7 +623,7 @@ set_velocity:
         {
             //LOG("CurrentSpeed.y: " + ToStr(m_CurrentSpeed.y));
         }
-        if (ySpeed < 0)
+        if (ySpeed < 0 && !m_IgnoreJump)
         {
             // Read the jump speed from config rather than hardcoding it.
             //
@@ -634,6 +634,10 @@ set_velocity:
             // unchanged for any value <= 8.8, including the 5.5 currently set.
             SetVelocity(Point(velocity.x,
                 -1.0 * fabs(g_pApp->GetGlobalOptions()->maxJumpSpeed)));
+        }
+        else if (ySpeed < 0 && m_IgnoreJump)
+        {
+            m_CurrentSpeed.y = 0;
         }
         else if (velocity.y < -2 && ySpeed >= 0)
         {
@@ -915,6 +919,17 @@ void PhysicsComponent::OnBeginFootContact()
 void PhysicsComponent::OnEndFootContact()
 { 
     m_NumFootContacts--; 
+}
+
+void PhysicsComponent::OnCeilingHitSolid()
+{
+    m_IgnoreJump = true;
+    m_CurrentSpeed.y = 0;
+    Point vel = GetVelocity();
+    if (vel.y < 0)
+    {
+        SetVelocity(Point(vel.x, 0));
+    }
 }
 
 void PhysicsComponent::OnStartFalling()

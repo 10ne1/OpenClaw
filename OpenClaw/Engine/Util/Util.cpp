@@ -208,7 +208,7 @@ namespace Util
                 (tileDesc->rect.right == tileDesc->width - 1) && (tileDesc->rect.bottom > 0)) // !!! Not 100% but it works because we have case (3) ending on right side somewhere between top and bottom
             {
                 SDL_Rect rect1 = { 0, 0, tileDesc->width, tileDesc->rect.top };
-                SDL_Rect rect2 = { 0, 0, tileDesc->width, tileDesc->rect.bottom - tileDesc->rect.top };
+                SDL_Rect rect2 = { 0, tileDesc->rect.top, tileDesc->width, tileDesc->rect.bottom - tileDesc->rect.top };
                 SDL_Rect rect3 = { 0, tileDesc->rect.bottom, tileDesc->width, tileDesc->height - tileDesc->rect.bottom };
                 tilePrototype->collisionRectangles.push_back({ CollisionType(tileDesc->outsideAttrib), rect1 });
                 tilePrototype->collisionRectangles.push_back({ CollisionType(tileDesc->insideAttrib), rect2 });

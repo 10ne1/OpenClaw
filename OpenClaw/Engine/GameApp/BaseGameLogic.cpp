@@ -1132,8 +1132,7 @@ void BaseGameLogic::CollideableTileCreatedDelegate(IEventDataPtr pEventData)
             // If not, create them one by one
             for (int tileNumIdx = 0; tileNumIdx < numTiles; tileNumIdx++)
             {
-                CreateSinglePhysicsTile(tileX, tileY, tileProto);
-                tileX += tileProto.width;
+                CreateSinglePhysicsTile(tileX + tileNumIdx * tileProto.width, tileY, tileProto);
             }
         }
     }

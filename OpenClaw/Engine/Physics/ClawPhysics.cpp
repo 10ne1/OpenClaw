@@ -296,7 +296,7 @@ void ClawPhysics::VSyncVisibleScene()
                     }
                     else // Jumping
                     {
-                        if (pPhysicsComponent->CanJump())
+                        if (pPhysicsComponent->CanJump() && !pPhysicsComponent->GetIgnoreJump())
                         {
                             pPhysicsComponent->SetFallHeight(0);
                             pPhysicsComponent->SetFalling(false);
@@ -620,6 +620,14 @@ void ClawPhysics::VAddDynamicActor(WeakActorPtr pActor)
     fixtureDef.shape = &polygonShape;
     fixtureDef.isSensor = true;
     fixtureDef.userData = (void*)FixtureType_FootSensor;
+    pBody->CreateFixture(&fixtureDef);
+
+    // Add head / ceiling sensor
+    float headSensorHeight = PixelsToMeters(20);
+    polygonShape.SetAsBox(b2BodySize.x / 2 - PixelsToMeters(4), headSensorHeight / 2, b2Vec2(0, -(b2BodySize.y / 2) + headSensorHeight / 2), 0);
+    fixtureDef.shape = &polygonShape;
+    fixtureDef.isSensor = true;
+    fixtureDef.userData = (void*)FixtureType_HeadSensor;
     pBody->CreateFixture(&fixtureDef);
 
     m_ActorToBodyMap.insert(std::make_pair(pStrongActor->GetGUID(), pBody));

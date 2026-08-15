@@ -131,6 +131,22 @@ void PhysicsContactListener::BeginContact(b2Contact* pContact)
             }
         }
     }
+    // Head / Ceiling contact with solid geometry
+    {
+        SWAP_IF_FIXTURE_B_EQUALS(pFixtureA, pFixtureB, FixtureType_HeadSensor);
+        if (pFixtureA->GetUserData() == (void*)FixtureType_HeadSensor)
+        {
+            if (pFixtureB->GetUserData() == (void*)FixtureType_Solid ||
+                pFixtureB->GetFilterData().categoryBits == CollisionFlag_Solid)
+            {
+                shared_ptr<PhysicsComponent> pPhysicsComponent = GetPhysicsComponentFromB2Body(pFixtureA->GetBody());
+                if (pPhysicsComponent)
+                {
+                    pPhysicsComponent->OnCeilingHitSolid();
+                }
+            }
+        }
+    }
     // Ladder contact
     {
         SWAP_IF_FIXTURE_B_EQUALS(pFixtureA, pFixtureB, FixtureType_Climb);

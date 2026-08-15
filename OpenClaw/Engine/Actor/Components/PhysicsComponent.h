@@ -58,6 +58,7 @@ public:
 
     void OnBeginFootContact();
     void OnEndFootContact();
+    void OnCeilingHitSolid();
     void OnStartFalling();
     void OnStartJumping();
 
@@ -69,6 +70,7 @@ public:
     bool IsInAir() { return m_IsFalling || m_IsJumping; }
     bool IsFalling() { return m_IsFalling; }
     bool IsJumping() { return m_IsJumping; }
+    bool GetIgnoreJump() const { return m_IgnoreJump; }
     bool IsClimbing() { return m_IsClimbing; }
     bool IsOnLadder() { return m_OverlappingLaddersList.size() > 0; }
     Point GetClimbingSpeed() { return m_ClimbingSpeed; }

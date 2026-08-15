@@ -1287,7 +1287,7 @@ inline TiXmlElement* CreateClawActor(WapWwd* pWapWwd)
     //
     // NOTE: the gravityScale = 4.0 a few lines above is inside a commented-out
     // block and has no effect -- this call is the live one.
-    pClawActor->LinkEndChild(CreatePhysicsComponent(true, false, true, g_pApp->GetGlobalOptions()->maxJumpHeight, 40, 90, 3.0, 0.0, 0.5));
+    pClawActor->LinkEndChild(CreatePhysicsComponent(true, false, true, g_pApp->GetGlobalOptions()->maxJumpHeight, 40, 101, 3.0, 0.0, 0.5));
     pClawActor->LinkEndChild(CreateControllableComponent(true));
     pClawActor->LinkEndChild(CreateAnimationComponent("/CLAW/ANIS/*"));
     pClawActor->LinkEndChild(CreateActorRenderComponent("/CLAW/IMAGES/*", (int32) zIndexes::ClawActor));

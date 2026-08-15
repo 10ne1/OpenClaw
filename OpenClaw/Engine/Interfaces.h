@@ -106,6 +106,7 @@ enum FixtureType
     FixtureType_Death,
     // Sensors
     FixtureType_FootSensor,
+    FixtureType_HeadSensor,
     FixtureType_Controller,
     FixtureType_AmbientTrigger,
     FixtureType_Trigger,

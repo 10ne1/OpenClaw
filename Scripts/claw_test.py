@@ -63,7 +63,7 @@ SCENARIOS = {
     "standing-jump": [
         (0.5, "wait", None),
         (0.0, "down", "jump"),
-        (0.5, "wait", None),     # hold jump for full apex (145 px)
+        (0.5, "wait", None),     # hold jump
         (0.0, "up", "jump"),
         (1.2, "wait", None),     # land and settle completely
         (0.0, "down", "jump"),
