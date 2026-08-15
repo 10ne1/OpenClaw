@@ -80,6 +80,12 @@ private:
     void ScheduleActorForRemoval(uint32 actorId) { m_ActorsToBeDestroyed.push_back(actorId); }
     void AddActorFixtureToBody(b2Body* pBody, const ActorFixtureDef* pFixtureDef);
     
+    // Leftover time from the fixed-timestep loop in VOnUpdate. Must be a
+    // member, not a function-local static: it has to reset when the physics
+    // world is recreated (level load, restart), otherwise up to one timestep
+    // of the previous world's time leaks into the new one.
+    float m_PhysicsAccumulator;
+
     unique_ptr<b2World> m_pWorld;
     unique_ptr<PhysicsDebugDrawer> m_pDebugDrawer;
     unique_ptr<PhysicsContactListener> m_pPhysicsContactListener;

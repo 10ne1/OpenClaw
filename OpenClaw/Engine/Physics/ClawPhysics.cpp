@@ -169,6 +169,8 @@ b2Fixture* GetLowermostFixture(b2Body* pBody, bool discardSensors)
 //    Constructor. This only sets default values.
 //
 ClawPhysics::ClawPhysics()
+    :
+    m_PhysicsAccumulator(0.0f)
 {
 
 }
@@ -399,18 +401,17 @@ void ClawPhysics::VOnUpdate(const uint32 msDiff)
     const float fixedDt = 1.0f / 200.0f;
     const float maxFrameTime = 0.1f;
 
-    static float s_Accumulator = 0.0f;
     float frameTime = msDiff / 1000.0f;
     if (frameTime > maxFrameTime)
     {
         frameTime = maxFrameTime;
     }
-    s_Accumulator += frameTime;
+    m_PhysicsAccumulator += frameTime;
 
-    while (s_Accumulator >= fixedDt)
+    while (m_PhysicsAccumulator >= fixedDt)
     {
         m_pWorld->Step(fixedDt, 10, 8);
-        s_Accumulator -= fixedDt;
+        m_PhysicsAccumulator -= fixedDt;
     }
 
     // Remove actors form physics simulation which are scheduled to be destroyed
