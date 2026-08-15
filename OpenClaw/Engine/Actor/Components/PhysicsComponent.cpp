@@ -639,9 +639,9 @@ set_velocity:
         {
             m_CurrentSpeed.y = 0;
         }
-        else if (velocity.y < -4.50 && ySpeed >= 0)
+        else if (velocity.y < -3.90 && ySpeed >= 0)
         {
-            SetVelocity(Point(velocity.x, -4.50));
+            SetVelocity(Point(velocity.x, -3.90));
         }
         velocity = GetVelocity();
 
