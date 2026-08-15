@@ -137,7 +137,7 @@ struct GlobalOptions
         // the 1.4.5.4 repack): 268 px/s, then 331 px/s, stepping at 1500ms to
         // the millisecond. Divided by METERS_TO_PIXELS (75) for Box2D.
         runSpeed = 3.57f;           // walk
-        runningSpeed = 4.60f;       // after runningSpeedTime
+        runningSpeed = 4.41f;       // after runningSpeedTime
         runningSpeedTime = 1500;
         powerupRunSpeed = 5.5f;
         maxJumpHeight = 150;

@@ -80,7 +80,7 @@
 
          Stopping or turning around resets the timer; jumping does not. -->
     <RunSpeed>3.57</RunSpeed>
-    <RunningSpeed>4.60</RunningSpeed>
+    <RunningSpeed>4.41</RunningSpeed>
     <RunningSpeedTime>1500</RunningSpeedTime>
     <IdleSoundQuoteInterval>15000</IdleSoundQuoteInterval>
     <PlatformSpeedModifier>0.015</PlatformSpeedModifier>
