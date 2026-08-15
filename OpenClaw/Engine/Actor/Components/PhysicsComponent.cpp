@@ -623,8 +623,15 @@ set_velocity:
         }
         if (ySpeed < 0)
         {
-            SetVelocity(Point(velocity.x, -8.8));
-
+            // Read the jump speed from config rather than hardcoding it.
+            //
+            // maxJumpSpeed is applied again as a clamp further down in this
+            // same function, so with a literal here <MaxJumpSpeed> only ever
+            // took effect DOWNWARD from 8.8: any larger value was silently
+            // capped by this line and did nothing at all. Behaviour is
+            // unchanged for any value <= 8.8, including the 5.5 currently set.
+            SetVelocity(Point(velocity.x,
+                -1.0 * fabs(g_pApp->GetGlobalOptions()->maxJumpSpeed)));
         }
         else if (velocity.y < -2 && ySpeed >= 0)
         {
