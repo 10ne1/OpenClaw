@@ -664,19 +664,27 @@ set_velocity:
             //   268 px/s, stepping to 331 px/s at 1500ms to the millisecond
             //   stopping        -> resets
             //   turning around  -> resets (and the tier is re-earned)
-            //   JUMPING         -> does NOT reset
+            //   AIRBORNE        -> does not reset, but does not advance either
             //
-            // The jump case needs no special handling: Claw keeps holding the
-            // direction while airborne, so m_CurrentSpeed.x stays non-zero and
-            // the timer simply keeps accumulating. This is also why the timer
-            // cannot key off m_IsRunning, which is forced false while jumping.
+            // The timer counts GROUNDED time only. Read out of the original's
+            // RunningSpeedTime at 200 Hz, it freezes for the whole of a jump or
+            // a fall and resumes on landing: walking off a 64 px ledge it holds
+            // at 1033 from the frame Claw leaves the ground to the frame he
+            // lands, and sprint-jump holds at 482 for the entire 0.63 s arc.
+            // Hence the wall-clock delay is runningSpeedTime PLUS any airtime,
+            // which is why the original steps at ~1.72 s on this level's ledge
+            // and at ~1.50 s on flat ground.
+            //
+            // Ground state comes from the foot sensor, not m_IsRunning (forced
+            // false while jumping) and not IsInAir(), whose m_IsFalling lags by
+            // most of a short drop.
             Direction moveDir = m_CurrentSpeed.x < 0 ? Direction_Left : Direction_Right;
             if (moveDir != m_RunSpeedDirection)
             {
                 m_RunSpeedDirection = moveDir;
                 m_RunningSpeedTimerMs = 0;
             }
-            else
+            else if (IsOnGround())
             {
                 m_RunningSpeedTimerMs += msDiff;
             }

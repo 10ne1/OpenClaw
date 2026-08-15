@@ -225,10 +225,19 @@ Consequences:
   `SetRunningSpeedTime` default and the README's video measurement. On the `run`
   scenario's terrain it steps at $1.71$-$1.73\text{ s}$, the difference being the
   $\approx 0.23\text{ s}$ drop off the ledge.
-- **OpenClaw counts airborne time**, so it steps at its configured
-  $1.483\text{ s}$ on the same terrain. That $\approx 0.22\text{ s}$ gap is the
-  whole of the `run` scenario's Sprint Step failure; `runningSpeedTime` itself
-  is correct at 1500 and must not be retuned to close it.
+- **OpenClaw used to count airborne time**, so it stepped at its configured
+  $1.483\text{ s}$ on the same terrain — the whole of the `run` scenario's
+  Sprint Step failure. `runningSpeedTime` itself is correct at 1500 and was not
+  retuned to close it. Since `PhysicsComponent.cpp` gained the same freeze
+  (gated on the foot sensor, `IsOnGround()`), the metric passes: $1.614\text{ s}$
+  against the original's $1.731\text{ s}$, and $1.621$ against $1.699$ on
+  `sprint-jump`, both with a passing control.
+- **The residual $\approx 0.1\text{ s}$ is not the timer, it is when Claw leaves
+  the ledge.** OpenClaw keeps foot contact for the first $\approx 0.07\text{ s}$
+  of the descent (y already drifting from 4729.8 while the counter still runs),
+  where the original detaches on the frame it steps off. Same drop, same 64 px,
+  but $0.146\text{ s}$ of frozen counter against the original's
+  $0.233\text{ s}$.
 
 ---
 
@@ -302,34 +311,35 @@ Jump Height (px)     |      45.0 |      45.0 |      43.1 |        +0.0 px (+0.0%
 
 ### Horizontal Movement (`run`)
 
-**Two genuine parity failures**, both stable across repeated runs and both with
-an excellent control.
+**Both metrics failed here until 2026-08-15, and both now pass** — the run below
+is after the two fixes described under the table.
 
 ```text
 Metric               |  Original |    Modded |  OpenClaw |     Control (mod-orig) |       Parity (oc-orig) | CTRL  | PARITY
-Tier 1 Speed (px/s)  |     268.5 |     266.8 |     267.0 |      -1.7 px/s (-0.6%) |      -1.5 px/s (-0.6%) | OK    | PASS
-Tier 2 Speed (px/s)  |     331.8 |     332.0 |     345.2 |      +0.2 px/s (+0.1%) |     +13.4 px/s (+4.0%) | OK    | FAIL
-Sprint Step (s)      |     1.702 |     1.733 |     1.483 |       +0.031 s (+1.8%) |      -0.219 s (-12.9%) | OK    | FAIL
->>> CONTROL: PASSED   >>> RESULT: PARITY REGRESSION DETECTED <<<
+Tier 1 Speed (px/s)  |     271.1 |     267.0 |     268.6 |      -4.1 px/s (-1.5%) |      -2.5 px/s (-0.9%) | OK    | PASS
+Tier 2 Speed (px/s)  |     330.0 |     327.8 |     331.6 |      -2.2 px/s (-0.7%) |      +1.6 px/s (+0.5%) | OK    | PASS
+Sprint Step (s)      |     1.731 |     1.683 |     1.614 |       -0.048 s (-2.8%) |       -0.117 s (-6.8%) | OK    | PASS
+>>> CONTROL: PASSED   >>> RESULT: ALL PARITY CHECKS PASSED <<<
 ```
 
-**Tier 2 is set wrong.** The original's sprint tier measures **330.7–331.8 px/s**
-with the control agreeing to **0.1–1.1%**, and this corroborates the README's
-independent video measurement of 330–332 px/s exactly. `RunningSpeed` is
-currently **4.60 (345 px/s)**, set by commit `2806f82` on the stated basis of
-"original 1997 engine telemetry"; the telemetry does not support it. The earlier
-value of **4.41 (331 px/s)** matches both measurement methods.
+**Tier 2 was set wrong.** It read **345.2 px/s** against the original's
+330.7–331.8 (control agreeing to 0.1–1.1%, and corroborating the README's
+independent video measurement of 330–332 px/s exactly). `RunningSpeed` had been
+set to **4.60** by commit `2806f82` on the stated basis of "original 1997 engine
+telemetry"; the telemetry did not support it. Reverted to **4.41 (331 px/s)**,
+which matches both measurement methods.
 
-**The sprint step is early, and `runningSpeedTime` is not the reason.** OpenClaw
-steps at 1.483 s (its configured `runningSpeedTime` of 1500 ms), both Windows
-builds at ~1.72 s, confirmed by two independent detection methods agreeing to
-0.02 s (the engine sprint counter and displacement-over-a-time-window crossing
-the tier midpoint). This looked like a contradiction of the README's "1.500 s to
-the millisecond" video finding; it is not. **The original's timer counts
-grounded time only** (section 4.6), and this scenario drops Claw 64 px off a
-ledge partway through, which costs it ~0.23 s of frozen counter. On flat ground
-the original steps at 1.482-1.499 s. Both numbers were right all along; the
-missing mechanic is the airborne freeze, not a different step target.
+**The sprint step was early, and `runningSpeedTime` was not the reason.**
+OpenClaw stepped at 1.483 s (its configured `runningSpeedTime` of 1500 ms), both
+Windows builds at ~1.72 s, confirmed by two independent detection methods
+agreeing to 0.02 s (the engine sprint counter and displacement-over-a-time-window
+crossing the tier midpoint). This looked like a contradiction of the README's
+"1.500 s to the millisecond" video finding; it is not. **The original's timer
+counts grounded time only** (section 4.6), and this scenario drops Claw 64 px
+off a ledge partway through, which costs it ~0.23 s of frozen counter. On flat
+ground the original steps at 1.482-1.499 s. Both numbers were right all along;
+the missing mechanic was the airborne freeze, not a different step target.
+OpenClaw has it now, and the run below is after that fix.
 
 ---
 
