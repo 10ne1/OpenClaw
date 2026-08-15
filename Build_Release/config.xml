@@ -1,10 +1,20 @@
 <Configuration>
   <Display>
     <Size width="1280" height="960" />
-    <Scale>1</Scale>
-    <UseVerticalSync>false</UseVerticalSync>
+    <!-- Scale is a zoom factor, not a fit: the engine calls SDL_RenderSetScale
+         and never sets a logical size or viewport, so it neither letterboxes
+         nor centres. Window size decides how much of the level is visible.
+         2.5 = 1200/480, filling the height of the 1920x1200 panel and matching
+         the 2.5x sprite size the Wine build gets, at the cost of a slightly
+         wider field of view (768x480 logical rather than 640x480). Change this
+         to match a different monitor: scale = monitor height / 480. -->
+    <Scale>2.5</Scale>
+    <UseVerticalSync>true</UseVerticalSync>
+    <!-- IsFullscreen does a real mode change (SDL_WINDOW_FULLSCREEN), which is
+         the wrong thing under sway. IsFullscreenDesktop is borderless at the
+         desktop resolution (SDL_WINDOW_FULLSCREEN_DESKTOP). -->
     <IsFullscreen>false</IsFullscreen>
-    <IsFullscreenDesktop>false</IsFullscreenDesktop>
+    <IsFullscreenDesktop>true</IsFullscreenDesktop>
   </Display>
   <Audio>
     <Frequency>44100</Frequency>
