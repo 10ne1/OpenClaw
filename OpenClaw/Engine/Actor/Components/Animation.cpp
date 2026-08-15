@@ -72,6 +72,7 @@ bool Animation::Initialize(WapAni* wapAni, const char* animationName, const char
         animFrame.imageId = aniAnimFrames[frameIdx].imageFileId;
         animFrame.imageName = "frame" + Util::ConvertToThreeDigitsString(animFrame.imageId);
         animFrame.duration = aniAnimFrames[frameIdx].duration;
+        animFrame.command = aniAnimFrames[frameIdx].unk1;
          
         // if pWapAni->unk0 == 1, then skip all sounds in this animation
         if (aniAnimFrames[frameIdx].eventFilePath != NULL &&
@@ -214,7 +215,12 @@ void Animation::Update(uint32 msDiff)
 
     _currentTime += msDiff;
 
-    int32 currentFrameDuration = _currentAnimationFrame.duration;
+    // A loop-to-second frame ignores its own duration and lasts one tick: the
+    // original draws FALL.ANI's 282 for a single 16.7 ms frame despite the
+    // 80 ms the file gives it, then jumps back to frame 1.
+    int32 currentFrameDuration =
+        _currentAnimationFrame.command == ANI_FRAME_LOOP_TO_SECOND
+            ? 0 : _currentAnimationFrame.duration;
     if (_currentTime >= currentFrameDuration)
     {
         _currentTime = _currentTime - currentFrameDuration;
@@ -271,8 +277,22 @@ void Animation::SetNextFrame()
     int32 delta = 0;
     _isBeingReversed ? delta-- : delta++;
 
+    uint32 nextFrameIdx = (_currentAnimationFrame.idx + delta) % countAnimationFrames;
+
+    // A loop-to-second frame jumps to frame 1 rather than wrapping to 0, so
+    // frame 0 is a lead-in that plays once and never comes round again. This is
+    // what makes the original's fall cycle 278, then 280,281,282 for good --
+    // measured by setting this command on other frames of the running
+    // original's FALL.ANI and watching the cycle move with it.
+    if (!_reversed && countAnimationFrames > 1 &&
+        _currentAnimationFrame.command == ANI_FRAME_LOOP_TO_SECOND)
+    {
+        nextFrameIdx = 1;
+        looped = true;
+    }
+
     AnimationFrame* lastAnimFrame = &_animationFrames[_currentAnimationFrame.idx];
-    _currentAnimationFrame = _animationFrames[(_currentAnimationFrame.idx + delta) % countAnimationFrames];    
+    _currentAnimationFrame = _animationFrames[nextFrameIdx];
 
     m_pOwner->OnAnimationFrameStarted(&_currentAnimationFrame);
 

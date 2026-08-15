@@ -7,6 +7,25 @@
 #include <libwap.h>
 
 class Image;
+
+// A frame's command field, `unk1` in libwap's AniAnimationFrame. Almost every
+// frame in the game carries 0. Measured by patching the value in the running
+// original's own frame records and watching which image it drew:
+//
+//   0  plain frame: play for its duration, and wrap to frame 0 at the end
+//   7  play for a SINGLE tick whatever the stated duration, then jump to
+//      frame 1 -- so frame 0 is a lead-in that only ever plays once
+//   9  last frame of a one-shot animation: hold it, do not wrap
+//
+// 7 occurs exactly once in the whole game, on CLAW/ANIS/FALL.ANI's last frame,
+// which is why Claw's fall settles into a 280,281,282-flash cycle and never
+// shows 278 again. 9 is on the last frame of 44 of Claw's 54 animations;
+// OpenClaw does not act on it, driving those from its own state machine
+// instead, so it is recorded here but not yet used.
+#define ANI_FRAME_PLAIN          0
+#define ANI_FRAME_LOOP_TO_SECOND 7
+#define ANI_FRAME_HOLD_LAST      9
+
 struct AnimationFrame
 {
     AnimationFrame()
@@ -17,6 +36,7 @@ struct AnimationFrame
         duration = 0;
         eventName = "";
         hasEvent = false;
+        command = ANI_FRAME_PLAIN;
     }
 
     uint32 imageId;
@@ -25,6 +45,7 @@ struct AnimationFrame
     uint32 duration;
     std::string eventName;
     bool hasEvent;
+    uint32 command;
 };
 
 // AnimationComponent and Animation are tightly coupled together

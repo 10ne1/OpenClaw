@@ -374,9 +374,41 @@ for rung, so the rig resolves it:
   jump, 500 px drop, forced 700, forced 1100, and landings with a direction
   held. It is one frame of image 280 for 25 ms — the same image `FALL.ANI`
   uses — and OpenClaw not playing it appears to be correct rather than a gap.
-- **`FALL.ANI` loops differently.** The original's cycle is
-  `278, 280,281,282, 280,281,282, ...` — the first frame plays once and the
-  loop restarts at 280. OpenClaw restarts at 278. Not yet chased.
+- **`FALL.ANI` loops back to its SECOND frame**, and that is a per-frame
+  command in the ANI data. See below.
+
+### 7b. The ANI frame command field (measured 2026-08-16)
+
+`AniAnimationFrame::unk1` in libwap is a command. The original's fall cycle is
+`278, 280,281,282, 280,281,282, ...`: the first frame plays once and never
+comes round again, and `282` is on screen for a single 16.7 ms tick despite the
+80 ms the file gives it. Both come from the `7` on `FALL.ANI`'s last frame.
+
+Measured by patching the value in the **engine's own frame records** in the
+running original — it expands each 20-byte file frame into an 80-byte object
+(command at `+0x0C`, image id at `+0x14`, duration at `+0x18`), reached through
+its 4-pointer frame table — and watching which image it drew on a 500 px drop:
+
+| Patch | Result |
+|---|---|
+| baseline, frame 3 = `7` | `278, 280,281,282, 280,281,282, 280` |
+| frame 3 → `0` | `278, 280,281,282, 278,280,281,282, 278` — a plain wrap |
+| frame 3 → `9` | `278, 280,281,282` and holds 282 for the rest of the fall |
+| frame 2 → `7`, frame 3 → `0` | `278, 280,281, 280,281, 280` — the jump moves with the flag |
+| frame 1 → `7` | `278, 280` and sticks there — it jumps to itself |
+
+So: **`0` plain, `7` play for one tick then jump to frame 1, `9` hold the last
+frame.** Over the whole game's 1143 ANI files the field is `0` on 4455 frames,
+`9` on 826 (the last frame of one-shot animations) and `7` on exactly **one** —
+Claw's `FALL.ANI`. The remaining handful (`2`, `3`, `5`) are all on frames with
+no image at all, in menu transitions and crate breaks, and were not chased.
+
+Two dead ends worth not repeating: the repack does **not** read the loose
+`Assets/` tree (its `CLAW.REZ` is a 168-byte stub and the real archive is
+`CLAW.FEC`), so editing `Assets/CLAW/ANIS/FALL.ANI` changes nothing; and
+patching the ANI file image inside the original's loaded *file buffer* does
+nothing either, because the engine has already converted the frames into the
+records above.
 
 ---
 
