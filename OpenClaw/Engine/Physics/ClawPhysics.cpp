@@ -631,9 +631,20 @@ void ClawPhysics::VAddDynamicActor(WeakActorPtr pActor)
     fixtureDef.shape = &polygonShape;
     pBody->CreateFixture(&fixtureDef);
 
-    // Add foot sensor
-    float sensorHeight = PixelsToMeters(24);
-    polygonShape.SetAsBox(b2BodySize.x / 2 - PixelsToMeters(2), sensorHeight / 2, b2Vec2(0, (b2BodySize.y / 2) + PixelsToMeters(10)), 0);
+    // Add foot sensor, centred on Claw's actual contact point: the lower body
+    // circle reaches 10 px past the nominal body bottom, so that is where the
+    // ground is, not at b2BodySize.y / 2.
+    //
+    // It used to be as wide as the body (+-18 px) and 24 px tall. Both made
+    // Claw slow to leave a ledge: walking off, the sensor went on overlapping
+    // the SIDE of the block he had just left until he had cleared it sideways,
+    // ~18 px or 0.07 s at walk speed, while he was already falling; and landing
+    // reported ground some 9 px before he reached it.
+    //
+    // Keep the reach small. Everything keyed off ground state reads it -- the
+    // sprint timer, the jump reset, the run/stand animation.
+    float sensorHeight = PixelsToMeters(12);
+    polygonShape.SetAsBox(PixelsToMeters(6), sensorHeight / 2, b2Vec2(0, (b2BodySize.y / 2) + PixelsToMeters(10)), 0);
     fixtureDef.shape = &polygonShape;
     fixtureDef.isSensor = true;
     fixtureDef.userData = (void*)FixtureType_FootSensor;

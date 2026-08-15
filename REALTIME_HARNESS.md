@@ -232,12 +232,16 @@ Consequences:
   (gated on the foot sensor, `IsOnGround()`), the metric passes: $1.614\text{ s}$
   against the original's $1.731\text{ s}$, and $1.621$ against $1.699$ on
   `sprint-jump`, both with a passing control.
-- **The residual $\approx 0.1\text{ s}$ is not the timer, it is when Claw leaves
-  the ledge.** OpenClaw keeps foot contact for the first $\approx 0.07\text{ s}$
-  of the descent (y already drifting from 4729.8 while the counter still runs),
-  where the original detaches on the frame it steps off. Same drop, same 64 px,
-  but $0.146\text{ s}$ of frozen counter against the original's
-  $0.233\text{ s}$.
+- **The residual was Claw's foot sensor, not the timer.** It was as wide as his
+  body and reached 22 px below his feet, so walking off a ledge it went on
+  overlapping the *side* of the block he had left until he had cleared it
+  sideways (~18 px, $\approx 0.07\text{ s}$ at walk speed) while he was already
+  falling, and on landing it reported ground ~9 px early. Narrowed to
+  $\pm 6\text{ px}$ and 12 px tall, centred on the actual contact point (the
+  lower body circle reaches 10 px past the nominal body bottom, which is where
+  the ground really is). Frozen counter over the same drop went
+  $0.146 \to 0.195\text{ s}$ against the original's $0.233$, and Sprint Step
+  parity to $-0.047\text{ s}$, inside the control's own $-0.034$.
 
 ---
 
@@ -312,13 +316,13 @@ Jump Height (px)     |      45.0 |      45.0 |      43.1 |        +0.0 px (+0.0%
 ### Horizontal Movement (`run`)
 
 **Both metrics failed here until 2026-08-15, and both now pass** — the run below
-is after the two fixes described under the table.
+is after the three fixes described under the table.
 
 ```text
 Metric               |  Original |    Modded |  OpenClaw |     Control (mod-orig) |       Parity (oc-orig) | CTRL  | PARITY
-Tier 1 Speed (px/s)  |     271.1 |     267.0 |     268.6 |      -4.1 px/s (-1.5%) |      -2.5 px/s (-0.9%) | OK    | PASS
-Tier 2 Speed (px/s)  |     330.0 |     327.8 |     331.6 |      -2.2 px/s (-0.7%) |      +1.6 px/s (+0.5%) | OK    | PASS
-Sprint Step (s)      |     1.731 |     1.683 |     1.614 |       -0.048 s (-2.8%) |       -0.117 s (-6.8%) | OK    | PASS
+Tier 1 Speed (px/s)  |     269.4 |     267.3 |     268.7 |      -2.1 px/s (-0.8%) |      -0.7 px/s (-0.3%) | OK    | PASS
+Tier 2 Speed (px/s)  |     330.6 |     326.1 |     330.4 |      -4.5 px/s (-1.4%) |      -0.2 px/s (-0.1%) | OK    | PASS
+Sprint Step (s)      |     1.717 |     1.683 |     1.670 |       -0.034 s (-2.0%) |       -0.047 s (-2.7%) | OK    | PASS
 >>> CONTROL: PASSED   >>> RESULT: ALL PARITY CHECKS PASSED <<<
 ```
 
@@ -339,7 +343,8 @@ counts grounded time only** (section 4.6), and this scenario drops Claw 64 px
 off a ledge partway through, which costs it ~0.23 s of frozen counter. On flat
 ground the original steps at 1.482-1.499 s. Both numbers were right all along;
 the missing mechanic was the airborne freeze, not a different step target.
-OpenClaw has it now, and the run below is after that fix.
+OpenClaw got the freeze (1.483 → 1.614 s), and then a tighter foot sensor so it
+leaves a ledge when the original does (1.614 → 1.670 s).
 
 ---
 
