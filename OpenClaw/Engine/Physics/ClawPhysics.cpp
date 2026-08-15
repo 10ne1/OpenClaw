@@ -395,7 +395,23 @@ void ClawPhysics::VOnUpdate(const uint32 msDiff)
 {
     //PROFILE_CPU("ClawPhysics::VOnUpdate");
 
-    m_pWorld->Step(msDiff / 1000.0f, 10, 8);
+    // Fixed physics timestep: 144 Hz (dt = 1.0f / 144.0f ≈ 0.006944s)
+    const float fixedDt = 1.0f / 144.0f;
+    const float maxFrameTime = 0.1f;
+
+    static float s_Accumulator = 0.0f;
+    float frameTime = msDiff / 1000.0f;
+    if (frameTime > maxFrameTime)
+    {
+        frameTime = maxFrameTime;
+    }
+    s_Accumulator += frameTime;
+
+    while (s_Accumulator >= fixedDt)
+    {
+        m_pWorld->Step(fixedDt, 10, 8);
+        s_Accumulator -= fixedDt;
+    }
 
     // Remove actors form physics simulation which are scheduled to be destroyed
     for (uint32 actorId : m_ActorsToBeDestroyed)
