@@ -166,6 +166,39 @@ Writing `0xC3` (`RET`) to the `_BlockClaw` routine entry points in
   (`PhysicsComponent.cpp`), which is a parity gap in its own right — see
   section 4.6.
 
+### 1b. The Jump Rise Accelerates (measured 2026-08-16)
+
+The original's rise is **not** constant-velocity. Its per-frame ascent over a
+full jump, read off the 200 Hz position trace at the engine's 60 Hz:
+
+```
+6, 6, 5, 6, 6, 7, 7, 7, 8, 8, 8, 7, 9, 8, 8, 8, 6, 6, 1   (px)
+```
+
+$\approx 355\text{ px/s}$ building to $\approx 490$, averaging $423$ over
+$134\text{ px}$ in $0.317\text{ s}$. The average is what earlier video work
+measured ($419.8\text{ px/s}$), so that figure was never wrong — the profile
+was. OpenClaw now ramps to match (`<JumpStartSpeed>`,
+`<JumpHoldAcceleration>`, with `MaxJumpSpeed` as the cap).
+
+**Why the profile matters even though the average matched**: at a 150 ms hold
+both engines are at the same *height*, 65 px, but the original is travelling
+~50 px/s faster. An early release converts that surplus speed into apex, so a
+mid-length tap lands higher. This is invisible to any full-jump metric.
+
+The release is proportional too — the original keeps $\approx 0.70$ of Claw's
+**current** velocity (measured 0.65/0.70/0.75/0.68 at holds of
+100/150/200/250 ms), not a fixed speed. A fixed clamp and a fixed fraction are
+indistinguishable while the rise is flat, which is why the old
+`<EarlyJumpReleaseSpeed>` looked correct.
+
+**Not a sprite-anchor artefact**: the same trace's fall is clean ballistic,
+0 to $765\text{ px/s}$ at $\approx 2300\text{ px/s}^2$.
+
+**Still open** — the original's jump decomposes as **rise 0.317 / hang 0.029 /
+fall 0.299 s** and OpenClaw's as **0.30 / ~0 / 0.33**. Its fall is too slow and
+it does not hang at the apex, and those two errors used to cancel. TODO 15b.
+
 ### 2. Vertical Jump Kinematics
 - **Rise Velocity**: `5.60 m/s` = **$420.0\text{ px/s}$** (`MaxJumpSpeed` in `config.xml`).
 - **Fall Gravity Scale**: `3.3` = **$2425.5\text{ px/s}^2$** (`<ClawGravityScale>` in `config.xml`), tracking the 1997 engine's measured $2509\text{ px/s}^2$.
@@ -216,8 +249,12 @@ Writing `0xC3` (`RET`) to the `_BlockClaw` routine entry points in
 - **Parity Result**: flat $45.2\text{ px}$ for every hold from 20 to 65 ms
   against the original's $45.0$, control passing. `compare standing-jump-short`
   height parity $-1.9 \to +0.2\text{ px}$. Full jump unchanged at
-  $0.660\text{ s} / 135.5\text{ px}$. Above 125 ms OpenClaw still rises slower
-  than the original ($\approx 420$ vs $\approx 580\text{ px/s}$) — TODO item 15.
+  $0.660\text{ s} / 135.5\text{ px}$.
+- **Restated since the rise was made to accelerate** (section 1b): the floor is
+  now expressed as the apex Claw *would* reach if the jump were cut on this
+  frame, and withheld while that falls short of `<MinJumpHeight>`. The earlier
+  form precomputed a gate height from a constant rise speed, a derivation the
+  ramp would have invalidated.
 
 ### 6. The sprint timer counts GROUNDED time only (measured 2026-08-15)
 
