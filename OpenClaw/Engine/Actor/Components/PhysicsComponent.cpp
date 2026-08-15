@@ -619,6 +619,15 @@ set_velocity:
         Point velocity = GetVelocity();
 
         double ySpeed = m_CurrentSpeed.y;
+
+        // Upward velocity Claw is clamped to when the jump button is released
+        // before the apex -- this is what produces the short hop. Read from
+        // config rather than hardcoded (it appeared as a bare -3.90 twice
+        // below), so calibrating it does not need a rebuild. Same reason
+        // MaxJumpSpeed was moved into config in a8eb5b9.
+        const double earlyReleaseSpeed =
+            -1.0 * fabs(g_pApp->GetGlobalOptions()->earlyJumpReleaseSpeed);
+
         if (m_pOwner->GetName() == "Claw")
         {
             //LOG("CurrentSpeed.y: " + ToStr(m_CurrentSpeed.y));
@@ -639,9 +648,9 @@ set_velocity:
         {
             m_CurrentSpeed.y = 0;
         }
-        else if (velocity.y < -3.90 && ySpeed >= 0)
+        else if (velocity.y < earlyReleaseSpeed && ySpeed >= 0)
         {
-            SetVelocity(Point(velocity.x, -3.90));
+            SetVelocity(Point(velocity.x, earlyReleaseSpeed));
         }
         velocity = GetVelocity();
 

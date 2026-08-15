@@ -139,6 +139,19 @@ struct GlobalOptions
         runSpeed = 3.57f;           // walk
         runningSpeed = 4.41f;       // after runningSpeedTime
         runningSpeedTime = 1500;
+        // Upward velocity Claw is clamped to when the jump button is released
+        // before the apex; this is what produces the short hop. DERIVED by
+        // calibration against the original's 45 px short hop, not a documented
+        // original value. Note that the measurement it was tuned against
+        // carries a few px of scatter (OpenClaw's short hop is not yet
+        // deterministic), so treat it as provisional.
+        earlyJumpReleaseSpeed = 3.90f;
+        // Claw's Box2D body: gravity multiplier and body height in pixels.
+        // Both DERIVED by calibration, both interact with maxJumpSpeed (the
+        // rise is velocity-clamped, so changing gravity also changes the
+        // rise). Re-measure airtime after changing either.
+        clawGravityScale = 3.3;
+        clawBodyHeight = 101;
         powerupRunSpeed = 5.5f;
         maxJumpHeight = 150;
         powerupMaxJumpHeight = 200;
@@ -162,6 +175,9 @@ struct GlobalOptions
     float runSpeed;
     float runningSpeed;
     int runningSpeedTime;
+    float earlyJumpReleaseSpeed;
+    double clawGravityScale;
+    int clawBodyHeight;
     float powerupRunSpeed;
     float maxJumpHeight;
     float powerupMaxJumpHeight;

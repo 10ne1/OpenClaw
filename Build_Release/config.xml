@@ -82,6 +82,20 @@
     <RunSpeed>3.57</RunSpeed>
     <RunningSpeed>4.41</RunningSpeed>
     <RunningSpeedTime>1500</RunningSpeedTime>
+    <!-- Releasing the jump button before the apex clamps the remaining upward
+         velocity to this, which is what produces the short hop. DERIVED by
+         calibration against the original's 45 px short hop (3.90 * 75 = 293
+         px/s), not a documented original value.
+
+         Provisional: OpenClaw's short hop is not yet deterministic, so the
+         measurement this was tuned against carries a few px of scatter. -->
+    <EarlyJumpReleaseSpeed>3.90</EarlyJumpReleaseSpeed>
+    <!-- Claw's Box2D body: gravity multiplier and body height in pixels. Both
+         DERIVED by calibration. Gravity governs the FALL only -- the rise is
+         velocity-clamped by MaxJumpSpeed -- but the two still interact, so
+         re-measure airtime after changing either. -->
+    <ClawGravityScale>3.3</ClawGravityScale>
+    <ClawBodyHeight>101</ClawBodyHeight>
     <IdleSoundQuoteInterval>15000</IdleSoundQuoteInterval>
     <PlatformSpeedModifier>0.015</PlatformSpeedModifier>
     <!-- The original's normal jump height, per CrazyHook's SetNormalJumpHeight

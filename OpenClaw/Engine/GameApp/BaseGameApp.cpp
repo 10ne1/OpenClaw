@@ -894,6 +894,12 @@ bool BaseGameApp::LoadGameOptions(const char* inConfigFile)
             pGlobalOptionsRootElem->FirstChildElement("RunningSpeed"));
         ParseValueFromXmlElem(&m_GlobalOptions.runningSpeedTime,
             pGlobalOptionsRootElem->FirstChildElement("RunningSpeedTime"));
+        ParseValueFromXmlElem(&m_GlobalOptions.earlyJumpReleaseSpeed,
+            pGlobalOptionsRootElem->FirstChildElement("EarlyJumpReleaseSpeed"));
+        ParseValueFromXmlElem(&m_GlobalOptions.clawGravityScale,
+            pGlobalOptionsRootElem->FirstChildElement("ClawGravityScale"));
+        ParseValueFromXmlElem(&m_GlobalOptions.clawBodyHeight,
+            pGlobalOptionsRootElem->FirstChildElement("ClawBodyHeight"));
         ParseValueFromXmlElem(&m_GlobalOptions.powerupRunSpeed,
             pGlobalOptionsRootElem->FirstChildElement("PowerupRunSpeed"));
         ParseValueFromXmlElem(&m_GlobalOptions.maxJumpHeight,
