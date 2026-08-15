@@ -89,12 +89,24 @@ alongside the fix for that walk.
 | `BumpFlags` | `+0xD4` (212) | `+0xE4` (228) | `uint32` | Collision bounding mask (`0x10000` = Enemy/Solid) |
 | `HitFlags` | `+0xD8` (216) | `+0xE8` (232) | `uint32` | Damage hitbox mask |
 | `_Game_` | `+0x0C` (12) | `+0x0C` (12) | `CGame*` | Parent game engine reference |
+| `I` | `+0x17C` (380) | `+0x190` (400) | `int32` | **Id of the image Claw is drawn with this frame** — the pose on screen |
+
+`I` is what makes an ANIMATION comparable across the three builds. The Proton
+side has no animation names to read, but all three draw from the same
+`CLAW.REZ`, so the same image id is the same drawing everywhere: `11-18` is
+`STAND.ANI`, `1-10` `WALK.ANI`, `271-282` `JUMP.ANI`, `278/280/281/282`
+`FALL.ANI`, `65` `LAND.ANI` and `401` the high-fall pose. OpenClaw prints its
+own as `img` in `--telemetry`. Found by dumping `ObjectA` while Claw stood idle
+and looking for the field that walks `11..18`, which is `STAND.ANI`'s cycle; the
+neighbouring `+0x1A8` and `+0x1AC` hold the frame index and the frame's
+remaining time, which is how the field was confirmed rather than guessed.
 
 #### `ObjectV` & `CPlayerData` (Claw Internal State)
 | Field | Offset | Type | Meaning |
 |---|---|---|---|
 | `_p` | `ObjectV + 0x14` (20) | `CPlayerData*` | Player data union |
 | `Direction` | `PData + 0x00` (0) | `int32` | 0 = Right, 1 = Left |
+| `FallHeight` | `PData + 0x40` (64) | `int32` | Pixels descended in the current fall; drives both landing thresholds |
 | `MaxJumpHeight` | `PData + 0x5C` (92) | `int32` | Max jump height limit (`145`) |
 | `JumpTime` | `PData + 0xF0` (240) | `int32` | Elapsed jump airtime (ms) |
 | `RunningSpeedTime`| `PData + 0x114` (276) | `int32` | Sprint timer: counts down $1500 \to 0\text{ ms}$ |
@@ -149,6 +161,21 @@ Writing `0xC3` (`RET`) to the `_BlockClaw` routine entry points in
 `/proc/<PID>/mem` lets Claw move through any obstacle:
 - **1997 Original `v1.20`**: entry points at `0x421340`, `0x421630`, `0x421a70`.
 - **2015 Modded `1.4.5.4`**: entry points at `0x421160`, `0x421450`, `0x421890`.
+
+### None of those writes has ever taken effect (found 2026-08-16)
+
+`ClawProcessReader._open_mem` opens `/proc/<pid>/mem` **`"rb"`**, so every
+`write_u32` and `write_bytes` in the class raises inside its own `try` and
+returns `False`, which no caller checks. Ghost mode has therefore been a no-op
+for its entire existence, as has `purge_obstacles`' half of item 7 — verified
+by writing Claw's `Y` through the reader (no effect, `write_u32` returned
+`False`) and then through a second handle opened `"r+b"` (Claw teleported and
+fell, exactly as intended).
+
+Left as it is deliberately. Opening the file writable would make item 8's
+unverified opcode patching *live* for the first time, and item 8 is open
+precisely because those patches are unsafe. The measurements in section 4.7
+that needed writes used their own `"r+b"` handle.
 
 ---
 
@@ -309,6 +336,47 @@ Consequences:
   the ground really is). Frozen counter over the same drop went
   $0.146 \to 0.195\text{ s}$ against the original's $0.233$, and Sprint Step
   parity to $-0.047\text{ s}$, inside the control's own $-0.034$.
+
+### 7. Fall and landing poses (measured 2026-08-16)
+
+Which animation Claw is drawn with through a fall is decided by three separate
+rules in the original, all of them readable from RAM (`FallHeight` at
+`PData+0x40`, the image id at `ObjectA+0x17C`) and all three confirmed against
+the disassembly of `CLAW.EXE`:
+
+| Rule | Original | Where |
+|---|---|---|
+| Fall pose replaces the jump pose | only if the jump reached its full height; a jump released early keeps `JUMP.ANI` for the whole arc | measured, see below |
+| High-fall pose (image 401 held) | while falling, once `FallHeight` **> 600** | `0x41a2ad: cmp [FallHeight],0x258 / jle`, then image `0x191` is set |
+| Hard landing (`LAND.ANI`) | on landing with `FallHeight` **>= 1000** | `0x41a006: cmp [FallHeight],0x3e8 / jge` |
+
+Measured with `claw-test.py pose-sweep`, which walks the jump-button hold and
+prints the image ids each build passes through. Original and modded agree rung
+for rung, so the rig resolves it:
+
+```text
+   50 ms   271,272,273,274,275                     JUMP.ANI only
+  225 ms   271,...,280                             JUMP.ANI only
+  250 ms   271,272,273,274,275,278,280,281,282,280 switches to FALL.ANI at the apex
+```
+
+- **Both heights are far outside jump range.** A full jump falls 134 px, so
+  neither the high-fall pose nor the landing animation can be reached by
+  jumping — in the original either. Level 1's start area has only ~510 px of
+  headroom, so they were exercised by writing `FallHeight` mid-descent through
+  a second, writable `/proc/<pid>/mem` handle: forcing 700 put image 401 on
+  screen, forcing 1100 played image 65 on landing, forcing 900 played neither.
+- **The hard landing freezes Claw for the animation's 400 ms.** Holding a
+  direction across a forced 1100 px landing, `x` does not move from the frame
+  image 65 appears until 0.42 s later. OpenClaw's `CanMove()` already refuses
+  to move during `land`, so that part needed no change.
+- **`QUICKLAND.ANI` was never seen**, in any path measured: short hop, full
+  jump, 500 px drop, forced 700, forced 1100, and landings with a direction
+  held. It is one frame of image 280 for 25 ms — the same image `FALL.ANI`
+  uses — and OpenClaw not playing it appears to be correct rather than a gap.
+- **`FALL.ANI` loops differently.** The original's cycle is
+  `278, 280,281,282, 280,281,282, ...` — the first frame plays once and the
+  loop restarts at 280. OpenClaw restarts at 278. Not yet chased.
 
 ---
 
@@ -489,10 +557,31 @@ the 1.4 s between hops.
 The `--passes 2` spread column is the determinism measure: same binary, same
 scripted input, repeated. Expect roughly one frame of rise (section 4.5).
 
-### 4. Telemetry Artifacts
+### 4. Airborne Pose vs Jump Hold (`pose-sweep`)
+
+The same ladder as `hop-sweep`, reporting the **image ids** each build passes
+through instead of the apex it reached. Added 2026-08-16 for TODO item 16.
+
+```bash
+~/Games/claw-test.py pose-sweep
+~/Games/claw-test.py pose-sweep --holds 50,150,225,250,350,500
+```
+
+This is what makes an animation difference measurable without video. The image
+id is read from `ObjectA` on the Proton side and printed by `--telemetry` on
+OpenClaw's, and all three builds draw from the same `CLAW.REZ`, so the numbers
+compare directly (section 2). Standing and walking frames are stripped from each
+row, leaving the airborne sequence. See section 4.7 for what it found.
+
+### 5. Telemetry Artifacts
 Telemetry data is automatically recorded to disk per run:
 - **JSON Time-Series**: `~/Games/claw-telemetry/<scenario>/<target>.json`
-- **CSV Time-Series**: `~/Games/claw-telemetry/<scenario>/<target>.csv` (columns: `t,x,y,vx,vy,cmd_x,cmd_y,sprint_ms,jumping,falling`)
+- **CSV Time-Series**: `~/Games/claw-telemetry/<scenario>/<target>.csv` (columns: `t,x,y,vx,vy,cmd_x,cmd_y,sprint_ms,jumping,falling,img,anim,fall_h`)
+
+`img` is the image id being drawn and is comparable across all three builds;
+`anim` is the animation's name and is OpenClaw-only (`-` on the Proton side,
+which has no name to read); `fall_h` is the engine's own accumulated descent,
+`FallHeight` on the Proton side and `GetFallHeight()` on OpenClaw's.
 
 `vx`/`vy` are a real velocity on both sides: the Box2D body velocity for
 OpenClaw, a finite difference of position for the Proton targets. They are

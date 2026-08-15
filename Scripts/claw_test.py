@@ -158,7 +158,8 @@ SCENARIOS = {
 class TelemetrySample:
     def __init__(self, t: float, x: float, y: float, vx: float = 0.0, vy: float = 0.0,
                  sprint_ms: int = 0, jumping: bool = False, falling: bool = False,
-                 cmd_x: float = 0.0, cmd_y: float = 0.0):
+                 cmd_x: float = 0.0, cmd_y: float = 0.0,
+                 img: int = -1, anim: str = "-", fall_h: float = 0.0):
         self.t = t
         self.x = x
         self.y = y
@@ -173,6 +174,15 @@ class TelemetrySample:
         # Zero for the Proton targets, which have no equivalent.
         self.cmd_x = cmd_x
         self.cmd_y = cmd_y
+        # The pose on screen. `img` is the id of the image being drawn and is
+        # the one field that means the same thing on all three builds, since
+        # all three draw from the same CLAW.REZ. `anim` is the animation's
+        # name, which only OpenClaw can report; `fall_h` is the descent the
+        # engine has accumulated, which drives the high-fall and hard-landing
+        # poses on both sides.
+        self.img = img
+        self.anim = anim
+        self.fall_h = fall_h
 
     def to_dict(self):
         return {
@@ -180,7 +190,8 @@ class TelemetrySample:
             "vx": round(self.vx, 1), "vy": round(self.vy, 1),
             "cmd_x": round(self.cmd_x, 1), "cmd_y": round(self.cmd_y, 1),
             "sprint_ms": self.sprint_ms,
-            "jumping": self.jumping, "falling": self.falling
+            "jumping": self.jumping, "falling": self.falling,
+            "img": self.img, "anim": self.anim, "fall_h": round(self.fall_h, 1)
         }
 
 class VirtualKeyboard:
@@ -243,7 +254,10 @@ def run_openclaw_collector(proc: subprocess.Popen, samples: List[TelemetrySample
                     jumping=data.get("jumping", False),
                     falling=data.get("falling", False),
                     cmd_x=data.get("cmd_x", 0.0),
-                    cmd_y=data.get("cmd_y", 0.0)
+                    cmd_y=data.get("cmd_y", 0.0),
+                    img=data.get("img", -1),
+                    anim=data.get("anim", "-"),
+                    fall_h=data.get("fall_h", 0.0)
                 ))
             except Exception:
                 pass
@@ -297,7 +311,9 @@ def run_proton_collector(reader: ClawProcessReader, samples: List[TelemetrySampl
                 vy=current_vy,
                 sprint_ms=st.get("running_speed_time") or 0,
                 jumping=is_jumping,
-                falling=is_falling
+                falling=is_falling,
+                img=st.get("image") if st.get("image") is not None else -1,
+                fall_h=float(st.get("fall_height") or 0)
             ))
         time.sleep(0.004)
 
@@ -476,10 +492,11 @@ def save_telemetry_samples(target: str, scenario: str, samples: List[TelemetrySa
 
     # Save CSV
     with open(csv_path, "w", encoding="utf-8") as f:
-        f.write("t,x,y,vx,vy,cmd_x,cmd_y,sprint_ms,jumping,falling\n")
+        f.write("t,x,y,vx,vy,cmd_x,cmd_y,sprint_ms,jumping,falling,img,anim,fall_h\n")
         for s in samples:
             f.write(f"{s.t:.3f},{s.x:.1f},{s.y:.1f},{s.vx:.1f},{s.vy:.1f},"
-                    f"{s.cmd_x:.1f},{s.cmd_y:.1f},{s.sprint_ms},{1 if s.jumping else 0},{1 if s.falling else 0}\n")
+                    f"{s.cmd_x:.1f},{s.cmd_y:.1f},{s.sprint_ms},{1 if s.jumping else 0},{1 if s.falling else 0},"
+                    f"{s.img},{s.anim},{s.fall_h:.1f}\n")
 
     return json_path, csv_path
 
@@ -950,6 +967,91 @@ def run_hop_sweep(targets: List[str], level_num: int = 1, passes: int = 1,
             print(f" {t:<10} worst spread at a fixed hold: {max(spreads):.1f} px")
     print()
 
+# Every image id Claw's asset set uses for an airborne or landing pose, and the
+# ANI it belongs to. All three builds draw these from the same CLAW.REZ, which
+# is what makes the sequence comparable between them.
+POSE_ANIS = {
+    "jump": set(range(271, 283)),        # JUMP.ANI, 27 frames, images 271-282
+    "fall": {278, 280, 281, 282},        # FALL.ANI
+    "highfall": {401},                   # not an ANI: image 401 held
+    "land": {65},                        # LAND.ANI, 400 ms, CLAW_LAND sound
+    "quickland": {280},                  # QUICKLAND.ANI, one frame, 25 ms
+    "stand": set(range(11, 19)),         # STAND.ANI
+    "walk": set(range(1, 11)),           # WALK.ANI
+}
+
+def run_pose_sweep(targets: List[str], level_num: int = 1, passes: int = 1,
+                   holds_ms: List[int] = None):
+    """Which POSE each build shows through a hop, as a function of jump hold.
+
+    The numeric side of TODO item 16. Hop height is not the only thing that
+    changes with the hold: the original switches from JUMP.ANI to FALL.ANI at
+    the apex of a jump that reached its full height, and does NOT switch at all
+    for a jump released early -- so a short hop shows the jump pose from launch
+    to landing. That is visible on screen and nothing in the kinematic metrics
+    can see it.
+
+    The comparison is by IMAGE ID, read out of ObjectA on the Proton side
+    (+0x17C original, +0x190 modded) and printed by --telemetry on OpenClaw's.
+    Same REZ on all three, so the same number is the same drawing.
+    """
+    holds_ms = holds_ms or HOP_SWEEP_HOLDS_MS
+    steps = build_hop_sweep(holds_ms, passes)
+
+    print(f"\n--- POSE SWEEP: {len(holds_ms)} hold durations x {passes} pass(es) "
+          f"(Level {level_num}) ---")
+    print(f"--- Targets: {', '.join(targets)} ---")
+
+    results: Dict[str, List[str]] = {}
+    for i, target in enumerate(targets):
+        if i > 0:
+            time.sleep(1.0)
+        try:
+            analysis, samples = execute_scenario(target, "hop-sweep", level_num=level_num,
+                                                 steps=steps, min_jump_height=4.0)
+        except Exception as ex:
+            print(f"[{target}] RUN FAILED: {ex}")
+            results[target] = ["-"] * len(holds_ms)
+            continue
+
+        taps = [inp for inp in analysis.get("inputs", []) if inp["action"] == "tap"]
+        print(f"[{target}] {len(taps)} taps driven, {len(samples)} samples")
+
+        # One row per hold: the distinct image ids seen between this tap and the
+        # next one, with the standing pose stripped off either end.
+        rows = ["-"] * len(holds_ms)
+        for n, tap in enumerate(taps):
+            if tap["t"] is None or n // len(holds_ms) >= 1:
+                continue  # first pass only; extra passes just confirm it
+            row = n % len(holds_ms)
+            t_end = taps[n + 1]["t"] if n + 1 < len(taps) and taps[n + 1]["t"] else 1e9
+            seq = []
+            for s in samples:
+                if s.t < tap["t"] or s.t >= t_end:
+                    continue
+                if s.img in POSE_ANIS["stand"] or s.img in POSE_ANIS["walk"]:
+                    continue
+                if not seq or seq[-1] != s.img:
+                    seq.append(s.img)
+            rows[row] = ",".join(str(v) for v in seq) if seq else "(none)"
+        results[target] = rows
+
+    print("\n" + "=" * 100)
+    print(f" AIRBORNE POSE SEQUENCE vs JUMP HOLD (LEVEL {level_num})")
+    print(" image ids, with the standing and walking frames stripped. Legend:")
+    for name, ids in POSE_ANIS.items():
+        if name in ("stand", "walk"):
+            continue
+        lo, hi = min(ids), max(ids)
+        span = str(lo) if lo == hi else f"{lo}-{hi}"
+        print(f"   {span:<10} {name}")
+    print("=" * 100)
+    for r, ms in enumerate(holds_ms):
+        print(f"{ms:>5} ms |")
+        for t in targets:
+            print(f"          {t:<9} {results[t][r]}")
+    print("=" * 100 + "\n")
+
 def main():
     parser = argparse.ArgumentParser(description="Real-Time OpenClaw Parity Testing Agent")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -992,6 +1094,19 @@ def main():
     p_hop.add_argument("--holds", type=str, default=None,
                        help="Comma-separated hold durations in ms, overriding the default ladder.")
 
+    # Pose sweep
+    p_pose = subparsers.add_parser(
+        "pose-sweep",
+        help="Which airborne POSE each build shows, as a function of jump hold")
+    p_pose.add_argument("--target", action="append", dest="targets",
+                        choices=["original", "modded", "openclaw"],
+                        help="Target to sweep; repeatable. Default: all three.")
+    p_pose.add_argument("--level", type=int, default=1, help="Level number (default: 1)")
+    p_pose.add_argument("--passes", type=int, default=1,
+                        help="Repeats of the whole ladder in one launch (default: 1).")
+    p_pose.add_argument("--holds", type=str, default=None,
+                        help="Comma-separated hold durations in ms, overriding the default ladder.")
+
     # List
     subparsers.add_parser("list", help="List available scenarios")
 
@@ -1012,6 +1127,10 @@ def main():
         holds = [int(h) for h in args.holds.split(",")] if args.holds else None
         run_hop_sweep(args.targets or ["original", "modded", "openclaw"],
                       level_num=args.level, passes=args.passes, holds_ms=holds)
+    elif args.command == "pose-sweep":
+        holds = [int(h) for h in args.holds.split(",")] if args.holds else None
+        run_pose_sweep(args.targets or ["original", "modded", "openclaw"],
+                       level_num=args.level, passes=args.passes, holds_ms=holds)
 
 if __name__ == "__main__":
     main()

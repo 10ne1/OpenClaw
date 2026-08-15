@@ -185,7 +185,8 @@ struct GlobalOptions
         clawRunningSpeed = 5.0;
         //springBoardSpringHeight = 450;
         springBoardSpringSpeed = 11;
-        clawMinFallHeight = 500.0f;
+        clawHighFallPoseHeight = 600.0f;
+        clawHardLandingHeight = 1000.0f;
         loadAllLevelSaves = false;
         showFps = true;
         showPosition = true;
@@ -215,7 +216,20 @@ struct GlobalOptions
     double clawRunningSpeed;
     //int springBoardSpringHeight;
     double springBoardSpringSpeed;
-    float clawMinFallHeight;
+    // The two heights a long fall passes through, both read out of the
+    // original's own code and confirmed against the running game:
+    //
+    //   > 600 px  while still falling, Claw switches to the frozen image 401
+    //             pose (0x41a2ad: cmp [FallHeight],0x258 / jle, then the
+    //             image is set to 0x191)
+    //   >= 1000 px at the moment of landing, LAND.ANI plays: 400 ms of image
+    //             65 with the CLAW_LAND sound, and Claw cannot move for its
+    //             duration (0x41a006: cmp [FallHeight],0x3e8 / jge)
+    //
+    // One constant cannot serve both, which is what clawMinFallHeight (500)
+    // was trying to do.
+    float clawHighFallPoseHeight;
+    float clawHardLandingHeight;
     bool loadAllLevelSaves;
     bool showFps;
     bool showPosition;

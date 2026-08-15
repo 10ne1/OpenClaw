@@ -24,9 +24,18 @@ ENGINE_PROFILES = {
         "ms_count_addr": 0x54904C,
         "frame_time_addr": 0x5BD16C,
         # ObjectA offsets:
+        #
+        # off_image is the id of the image Claw is drawn with THIS FRAME, i.e.
+        # the pose on screen. It is how the animation an engine picked can be
+        # compared across builds: all three read the same CLAW.REZ, so 65 is
+        # LAND.ANI's frame everywhere, 271-282 are JUMP.ANI's, 278/280/281/282
+        # are FALL.ANI's and 401 is the high-fall pose. Found by dumping
+        # ObjectA while Claw stood idle and looking for the field that walks
+        # 11..18, which is STAND.ANI's cycle.
         "off_x": 0x4C,
         "off_y": 0x50,
         "off_v": 0x6C,
+        "off_image": 0x17C,
         # ObjectV offsets:
         "off_pdata": 0x14,
         # CPlayerData offsets:
@@ -42,6 +51,7 @@ ENGINE_PROFILES = {
         "p_lives": 0x7C,
         "p_jump_time": 0xF0,
         "p_running_speed_time": 0x114,
+        "p_fall_height": 0x40,
     },
     "modded": {
         "claw_ptr_addr": 0x5365D4,
@@ -51,6 +61,7 @@ ENGINE_PROFILES = {
         "off_x": 0x5C,
         "off_y": 0x60,
         "off_v": 0x7C,
+        "off_image": 0x190,
         # ObjectV offsets:
         "off_pdata": 0x14,
         # CPlayerData offsets:
@@ -66,6 +77,7 @@ ENGINE_PROFILES = {
         "p_lives": 0x7C,
         "p_jump_time": 0xF0,
         "p_running_speed_time": 0x114,
+        "p_fall_height": 0x40,
     }
 }
 
@@ -208,6 +220,8 @@ class ClawProcessReader:
             "timestamp": time.time(),
             "x": x,
             "y": y,
+            "image": self.read_i32(claw_ptr + self.profile["off_image"]),
+            "fall_height": None,
             "ms_count": self.read_i32(self.profile["ms_count_addr"]),
             "frame_time": self.read_i32(self.profile["frame_time_addr"]),
             "running_speed_time": None,
@@ -221,6 +235,7 @@ class ClawProcessReader:
         }
 
         if pdata_ptr and pdata_ptr != 0:
+            state["fall_height"] = self.read_i32(pdata_ptr + self.profile["p_fall_height"])
             state["running_speed_time"] = self.read_i32(pdata_ptr + self.profile["p_running_speed_time"])
             state["jump_height"] = self.read_i32(pdata_ptr + self.profile["p_jump_height"])
             state["jump_time"] = self.read_i32(pdata_ptr + self.profile["p_jump_time"])

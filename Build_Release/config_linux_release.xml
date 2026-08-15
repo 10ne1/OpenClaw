@@ -58,7 +58,13 @@
     <ClawRunningSpeed>4.5</ClawRunningSpeed>
     <SpringBoardSpringHeight>UNUSED</SpringBoardSpringHeight>
     <SpringBoardSpringSpeed>11</SpringBoardSpringSpeed>
-    <ClawMinFallHeight>500</ClawMinFallHeight>
+    <!-- Fall heights, both measured on the 1997 original: the frozen
+         image-401 pose while still falling past 600 px, and the 400 ms
+         landing animation on hitting the ground from 1000 px or more.
+         These replace a single ClawMinFallHeight of 500, which was
+         wrong for both. -->
+    <ClawHighFallPoseHeight>600</ClawHighFallPoseHeight>
+    <ClawHardLandingHeight>1000</ClawHardLandingHeight>
     <LoadAllLevelSaves>false</LoadAllLevelSaves>
     <ShowFps>false</ShowFps>
     <ShowPosition>false</ShowPosition>

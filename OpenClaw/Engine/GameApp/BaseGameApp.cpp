@@ -22,6 +22,7 @@
 
 #include "../Actor/Components/PositionComponent.h"
 #include "../Actor/Components/PhysicsComponent.h"
+#include "../Actor/Components/AnimationComponent.h"
 #include "../Physics/ClawPhysics.h"
 #include "BaseGameApp.h"
 
@@ -276,6 +277,7 @@ void BaseGameApp::StepLoop() {
                 {
                     auto pPos = MakeStrongPtr(pClaw->GetComponent<PositionComponent>(PositionComponent::g_Name));
                     auto pPhys = MakeStrongPtr(pClaw->GetComponent<PhysicsComponent>(PhysicsComponent::g_Name));
+                    auto pAnim = MakeStrongPtr(pClaw->GetComponent<AnimationComponent>(AnimationComponent::g_Name));
                     if (pPos && pPhys)
                     {
                         // vx/vy are the body's real velocity. m_CurrentSpeed is the
@@ -284,7 +286,24 @@ void BaseGameApp::StepLoop() {
                         // reported separately rather than passed off as a velocity.
                         Point velocity = pPhys->GetVelocity();
                         Point intent = pPhys->GetCurrentSpeed();
-                        printf("{\"telemetry\":true,\"t\":%u,\"x\":%.1f,\"y\":%.1f,\"vx\":%.2f,\"vy\":%.2f,\"cmd_x\":%.2f,\"cmd_y\":%.2f,\"sprint_ms\":%u,\"jumping\":%s,\"falling\":%s}\n",
+
+                        // The pose on screen, as an animation name and as the image
+                        // id of the frame being shown. The image id is what makes the
+                        // comparison three-way: the Proton builds have no animation
+                        // names to read, but they do hold the current image id in
+                        // ObjectA (+0x17C on the original), and all three builds draw
+                        // it from the same CLAW.REZ, so the numbers mean the same
+                        // thing on both sides.
+                        std::string animName = "-";
+                        int animImageId = -1;
+                        if (pAnim && pAnim->GetCurrentAnimation())
+                        {
+                            animName = pAnim->GetCurrentAnimationName();
+                            animImageId = (int)pAnim->GetCurrentAnimation()
+                                ->GetCurrentAnimationFrame()->imageId;
+                        }
+
+                        printf("{\"telemetry\":true,\"t\":%u,\"x\":%.1f,\"y\":%.1f,\"vx\":%.2f,\"vy\":%.2f,\"cmd_x\":%.2f,\"cmd_y\":%.2f,\"sprint_ms\":%u,\"jumping\":%s,\"falling\":%s,\"fall_h\":%.1f,\"anim\":\"%s\",\"img\":%d}\n",
                             now, pPos->GetX(), pPos->GetY(),
                             MetersToPixels((float)velocity.x),
                             MetersToPixels((float)velocity.y),
@@ -292,7 +311,10 @@ void BaseGameApp::StepLoop() {
                             MetersToPixels((float)intent.y),
                             (unsigned int)pPhys->GetRunningSpeedTimerMs(),
                             pPhys->IsJumping() ? "true" : "false",
-                            pPhys->IsFalling() ? "true" : "false");
+                            pPhys->IsFalling() ? "true" : "false",
+                            pPhys->GetFallHeight(),
+                            animName.c_str(),
+                            animImageId);
                         fflush(stdout);
                     }
                 }
@@ -935,8 +957,10 @@ bool BaseGameApp::LoadGameOptions(const char* inConfigFile)
             pGlobalOptionsRootElem->FirstChildElement("SpringBoardSpringHeight"));*/
         ParseValueFromXmlElem(&m_GlobalOptions.springBoardSpringSpeed,
             pGlobalOptionsRootElem->FirstChildElement("SpringBoardSpringSpeed"));
-        ParseValueFromXmlElem(&m_GlobalOptions.clawMinFallHeight,
-            pGlobalOptionsRootElem->FirstChildElement("ClawMinFallHeight"));
+        ParseValueFromXmlElem(&m_GlobalOptions.clawHighFallPoseHeight,
+            pGlobalOptionsRootElem->FirstChildElement("ClawHighFallPoseHeight"));
+        ParseValueFromXmlElem(&m_GlobalOptions.clawHardLandingHeight,
+            pGlobalOptionsRootElem->FirstChildElement("ClawHardLandingHeight"));
         ParseValueFromXmlElem(&m_GlobalOptions.loadAllLevelSaves,
             pGlobalOptionsRootElem->FirstChildElement("LoadAllLevelSaves"));
         ParseValueFromXmlElem(&m_GlobalOptions.showFps,

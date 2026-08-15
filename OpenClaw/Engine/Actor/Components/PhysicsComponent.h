@@ -85,6 +85,11 @@ public:
     float GetHeightInAir() { return m_HeightInAir; }
     void SetHeightInAir(float heightInAir) { m_HeightInAir = heightInAir; }
 
+    // Whether the current jump was released early. Stays set for the rest of
+    // the arc (it is cleared on the ground), which is what lets the animation
+    // side tell a cut hop from a full jump after the apex.
+    bool WasJumpCut() const { return m_JumpWasCut; }
+
     void AddFallHeight(float deltaFallHeight) { m_FallHeight += deltaFallHeight; }
     void SetFallHeight(float fallHeight) { m_FallHeight = fallHeight; }
     float GetFallHeight() { return m_FallHeight; }

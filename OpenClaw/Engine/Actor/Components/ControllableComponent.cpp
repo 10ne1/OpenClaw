@@ -345,9 +345,20 @@ void ClawControllableComponent::VUpdate(uint32 msDiff)
         m_DuckingTime = 0;
     }
 
-    if (m_pPhysicsComponent->IsFalling() && 
-        m_pClawAnimationComponent->GetCurrentAnimationName() == "fall" &&
-        m_pPhysicsComponent->GetFallHeight() > g_pApp->GetGlobalOptions()->clawMinFallHeight)
+    // Past 600 px of descent the original freezes Claw into image 401 for the
+    // rest of the fall -- which is exactly what "highfall" is, a single frame
+    // of image 401 held. The pose is authentic; the height it was gated on was
+    // not.
+    //
+    // It takes over from the JUMP animation as well as the fall one: forcing
+    // the original's FallHeight past 600 in the middle of a cut hop, while
+    // JUMP.ANI was still running, put image 401 on screen just the same. So
+    // this cannot be gated on "fall" alone now that a cut jump stays on
+    // "jump" (see VOnStartFalling).
+    const std::string fallingAnim = m_pClawAnimationComponent->GetCurrentAnimationName();
+    if (m_pPhysicsComponent->IsFalling() &&
+        (fallingAnim == "fall" || fallingAnim == "jump") &&
+        m_pPhysicsComponent->GetFallHeight() > g_pApp->GetGlobalOptions()->clawHighFallPoseHeight)
     {
         m_pClawAnimationComponent->SetAnimation("highfall");
     }
@@ -390,13 +401,32 @@ void ClawControllableComponent::VOnStartFalling()
         return;
     }
 
+    // A jump that was cut short keeps the JUMP animation for the whole arc.
+    // The original only shows the fall pose when the jump ran all the way to
+    // its ceiling, or when Claw falls without having jumped at all. Read off
+    // the original's own image id at 200 Hz: a 200 ms hold (116 px) plays
+    // JUMP.ANI's frames 271..280 from launch to landing without ever reaching
+    // FALL.ANI, while a 225 ms hold (134 px, the full jump) switches to
+    // FALL.ANI's 278 at the apex.
+    //
+    // Nothing is lost on a long fall by staying: JUMP.ANI's 27 frames run
+    // through images 278..282, the same poses FALL.ANI cycles, so the two only
+    // differ over the first half second -- which is the whole of a hop.
+    if (m_pPhysicsComponent->WasJumpCut() &&
+        m_pClawAnimationComponent->GetCurrentAnimationName() == "jump")
+    {
+        m_State = ClawState_Falling;
+        return;
+    }
+
     m_pClawAnimationComponent->SetAnimation("fall");
     m_State = ClawState_Falling;
 }
 
 void ClawControllableComponent::VOnLandOnGround(float fromHeight)
 {
-    if (fromHeight > g_pApp->GetGlobalOptions()->clawMinFallHeight)
+    // >= , not >: the original's landing branch is a jge against 1000.
+    if (fromHeight >= g_pApp->GetGlobalOptions()->clawHardLandingHeight)
     {
         m_pClawAnimationComponent->SetAnimation("land");
     }
