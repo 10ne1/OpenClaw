@@ -31,4 +31,4 @@ Build_Release/vim.exe.stackdump
 *.tlog
 *.iobj
 *.ipdb
-*.exp
+*.expBuild_Release/openclaw
