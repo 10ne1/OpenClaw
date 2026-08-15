@@ -40,10 +40,41 @@ the same real directory.
 | Variable / Pointer | 1997 Retail (v1.20) | 2015 Modded (v1.4.5.4) | Type | Description |
 |---|---|---|---|---|
 | `Claw` | `0x00549D00` | `0x005365D4` | `ObjectA**` | Static pointer to active player object |
-| `CameraX` | `0x0053D214` | `0x00529AEC` | `int32*` | World camera viewport X |
-| `CameraY` | `0x0053D218` | `0x00529AF0` | `int32*` | World camera viewport Y |
 | `MsCount` | `0x0054904C` | `0x00535928` | `int32*` | Engine millisecond clock |
 | `FrameTime` | `0x005BD16C` | `0x005AAFD8` | `int32*` | Current subframe delta time |
+
+#### There is no static camera pointer
+
+This table used to carry `CameraX`/`CameraY` rows, and `claw_mem.py` used a
+*different* pair of addresses for the modded build than the ones documented
+here. Checked against both running processes on 2026-08-15, **all four
+addresses are wrong**, and none of them was exercised by any test:
+
+| Claimed | Address | What is actually there |
+|---|---|---|
+| doc, modded | `0x529AEC` / `0x529AF0` | constant `1229018180` / `1414750028` — ASCII string data (`0x54534F4C` is `"LOST"`) |
+| `claw_mem.py`, modded | `0x52A314` / `0x52A318` | constant `-1` |
+| `claw_mem.py`, original | `0x53D214` / `0x53D218` | constant `-1` |
+
+Each was sampled while Claw ran several hundred pixels; every one had a span
+of exactly 0. (`read_i32` returns `None` on a failed read, not `-1`, so those
+are real values, not read errors.)
+
+`CrazyHook.h`, shipped with the 1.4.5.4 repack, explains why no static address
+can be right: the viewport is a **member of the plane**, not a global.
+`CPlane` holds two `Rect`s, `ScreenA` at `+0x40` and `Screen` at `+0x50`, and
+is reached through the game object rather than from a fixed address. The
+offsets check out — the header's own `_f_9C`, `_f_A4`, `_f_A8`, `_f_AC` and
+`_f_B0` field names land exactly on that arithmetic, and `Name[64]` at `+0xB4`
+puts the following `_f_F4` at `+0xF4`.
+
+Reading the camera therefore needs a correct route to the action plane, which
+the harness does not currently have: the same `game_ptr + 0x18` →
+`action_plane + 0x14` walk that `purge_obstacles` uses is the one that finds
+nothing (see the TODO's item 7). Note that per `CPlane`, `+0x14` is
+`RelativeY`, a float, not an object list. The camera fields have been removed
+from `claw_mem.py` rather than left in place returning `-1`; restore them
+alongside the fix for that walk.
 
 ### Struct Member Layouts
 

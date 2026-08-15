@@ -21,8 +21,6 @@ from typing import Dict, Optional, Tuple
 ENGINE_PROFILES = {
     "original": {
         "claw_ptr_addr": 0x549D00,
-        "camera_x_addr": 0x53D214,
-        "camera_y_addr": 0x53D218,
         "ms_count_addr": 0x54904C,
         "frame_time_addr": 0x5BD16C,
         # ObjectA offsets:
@@ -47,8 +45,6 @@ ENGINE_PROFILES = {
     },
     "modded": {
         "claw_ptr_addr": 0x5365D4,
-        "camera_x_addr": 0x52A314,
-        "camera_y_addr": 0x52A318,
         "ms_count_addr": 0x535928,
         "frame_time_addr": 0x5AAFD8,
         # ObjectA offsets:
@@ -212,8 +208,6 @@ class ClawProcessReader:
             "timestamp": time.time(),
             "x": x,
             "y": y,
-            "camera_x": self.read_i32(self.profile["camera_x_addr"]),
-            "camera_y": self.read_i32(self.profile["camera_y_addr"]),
             "ms_count": self.read_i32(self.profile["ms_count_addr"]),
             "frame_time": self.read_i32(self.profile["frame_time_addr"]),
             "running_speed_time": None,
@@ -304,7 +298,7 @@ if __name__ == "__main__":
         while True:
             st = reader.read_state()
             if st:
-                print(f"\rX: {st['x']:5d} | Y: {st['y']:5d} | Cam: ({st['camera_x']}, {st['camera_y']}) | "
+                print(f"\rX: {st['x']:5d} | Y: {st['y']:5d} | "
                       f"SpeedTimer: {st['running_speed_time']} ms | JumpH: {st['jump_height']}", end="", flush=True)
             else:
                 print("\r[Waiting for game level to load / Claw object to spawn...]", end="", flush=True)
