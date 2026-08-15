@@ -192,7 +192,7 @@ ClawPhysics::~ClawPhysics()
 //
 bool ClawPhysics::VInitialize()
 {
-    b2Vec2 gravity(0, 9.8f);
+    b2Vec2 gravity(0, WORLD_GRAVITY);
     m_pWorld.reset(new b2World(gravity));
     m_pDebugDrawer.reset(new PhysicsDebugDrawer());
 

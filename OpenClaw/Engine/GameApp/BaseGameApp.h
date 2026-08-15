@@ -141,11 +141,16 @@ struct GlobalOptions
         runningSpeedTime = 1500;
         // Upward velocity Claw is clamped to when the jump button is released
         // before the apex; this is what produces the short hop. DERIVED by
-        // calibration against the original's 45 px short hop, not a documented
-        // original value. Note that the measurement it was tuned against
-        // carries a few px of scatter (OpenClaw's short hop is not yet
-        // deterministic), so treat it as provisional.
+        // calibration, not a documented original value -- but the model behind
+        // it is confirmed: at a 20 ms hold, 8 px of rise plus this speed's
+        // coast predicts 25 px and the sweep measured 21-25.
         earlyJumpReleaseSpeed = 3.90f;
+        // Apex of the shortest possible jump, in pixels. MEASURED on both
+        // Windows builds with `claw-test.py hop-sweep`: every jump-button hold
+        // from 20 to 65 ms returns exactly 45.0 px, and only above that does
+        // height track how long the button was held. See PhysicsComponent's
+        // early-release branch for how the gate is derived from this.
+        minJumpHeight = 45.0f;
         // Claw's Box2D body: gravity multiplier and body height in pixels.
         // Both DERIVED by calibration, both interact with maxJumpSpeed (the
         // rise is velocity-clamped, so changing gravity also changes the
@@ -176,6 +181,7 @@ struct GlobalOptions
     float runningSpeed;
     int runningSpeedTime;
     float earlyJumpReleaseSpeed;
+    float minJumpHeight;
     double clawGravityScale;
     int clawBodyHeight;
     float powerupRunSpeed;

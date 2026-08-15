@@ -182,6 +182,17 @@ private:
 
     // Spring caused us to go up
     bool m_bIsForcedUp;
+    // Actor y the last time Claw was stood on the ground, so the ascent of the
+    // current jump can be measured as a plain position difference.
+    //
+    // m_HeightInAir cannot be used for that. It is accumulated in
+    // ClawPhysics::VSyncVisibleScene inside an `if (CanJump() &&
+    // !GetIgnoreJump())`, and releasing the jump button sets m_IgnoreJump, so
+    // it FREEZES at the height Claw had reached when the button came up. That
+    // is fine for its own job (capping a held jump at m_MaxJumpHeight) and
+    // useless for anything that has to keep measuring after the release --
+    // which the minimum jump height does.
+    double m_JumpStartY;
     int m_ForcedUpHeight;
 
     b2Contact* m_pTopLadderContact;

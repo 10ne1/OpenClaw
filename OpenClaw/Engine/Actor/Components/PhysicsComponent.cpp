@@ -38,6 +38,7 @@ PhysicsComponent::PhysicsComponent() :
     m_IsJumping(false),
     m_IgnoreJump(false),
     m_HeightInAir(20),
+    m_JumpStartY(0.0),
     m_pControllableComponent(nullptr),
     m_pPhysics(nullptr),
     m_pTopLadderContact(NULL),
@@ -296,6 +297,24 @@ void PhysicsComponent::VUpdate(uint32 msDiff)
 
     assert(m_NumFootContacts >= 0);
     //assert(m_IsJumping && m_IsFalling && "Cannot be jumping and falling at the same time");
+
+    // Remember the height Claw last stood at, so the minimum jump height (see
+    // the early-release branch in the set_velocity section) can measure an
+    // ascent that is still valid after the jump button comes up.
+    //
+    // Taken here, off the foot sensor, rather than at either of VUpdate's
+    // "start a jump" sites: both of those live inside `if (m_IsClimbing)`, so
+    // a normal jump goes through neither, and SetJumping(true) is no use
+    // either -- ClawPhysics only calls it once m_HeightInAir has already
+    // passed 2 px.
+    // The `not already rising` half matters: the foot sensor keeps reporting
+    // ground for the first frames of a jump, while Claw is several px up and
+    // climbing at maxJumpSpeed. Without it the anchor is dragged up with him
+    // and the ascent reads ~8 px short, which puts the floor 8 px high.
+    if (IsOnGround() && GetVelocity().y >= 0)
+    {
+        m_JumpStartY = m_pOwner->GetPositionComponent()->GetY();
+    }
 
     /*LOG("Jumping: " + ToStr((m_IsJumping)) + ", Falling: " + ToStr(m_IsFalling) + ", JumpHeight: " + ToStr(m_HeightInAir) + ", NumFootContacts: " + ToStr(m_NumFootContacts));
     LOG("Movement: " + m_CurrentSpeed.ToString());
@@ -628,6 +647,60 @@ set_velocity:
         const double earlyReleaseSpeed =
             -1.0 * fabs(g_pApp->GetGlobalOptions()->earlyJumpReleaseSpeed);
 
+        // Minimum jump height: how far Claw must already have climbed before
+        // releasing the button is allowed to cut the jump.
+        //
+        // The original enforces a floor. Measured with `claw-test.py hop-sweep`
+        // on both Windows builds, the apex of a jump against how long the
+        // button was held:
+        //
+        //     hold (ms)   20    35    50    65    80   100   150   200
+        //     apex (px) 45.0  45.0  45.0  45.0  49.0  58.0  87.0 116.0
+        //
+        // Flat at exactly 45.0 up to 65 ms, then tracking the hold. OpenClaw
+        // had no floor at all -- the clamp applied from the first frame, so a
+        // 20 ms tap hopped 21 px -- and matching the original at any single tap
+        // length could not fix that, which is what an earlier calibration of
+        // earlyJumpReleaseSpeed had been attempting.
+        //
+        // The floor is enforced by CONTINUING the jump, not by withholding the
+        // clamp. Withholding it does nothing: the clamp can only ever slow
+        // Claw down, and it is conditional on him still rising faster than
+        // earlyReleaseSpeed, which after a release is true for barely 19 px of
+        // rise. Past that Box2D's gravity has already brought him under the
+        // clamp speed and the branch is a no-op, so a short tap simply coasts
+        // ballistically to wherever it reaches -- 41 px, measured.
+        //
+        // So below the gate the jump is driven at full maxJumpSpeed as if the
+        // button were still held, and the clamp takes over at the gate.
+        //
+        // The config value is the floor on the APEX, and the gate sits one
+        // clamp-coast below it, because the clamp does not stop Claw either: it
+        // leaves him rising at earlyReleaseSpeed and he travels
+        //
+        //     coast = earlyReleaseSpeed^2 / (2 * g)
+        //
+        // further before gravity turns him over. Gating at minJumpHeight itself
+        // would overshoot the floor by exactly that coast. Subtracting it puts
+        // the apex on minJumpHeight and keeps it there if either constant is
+        // retuned.
+        const double clawGravity = WORLD_GRAVITY * m_GravityScale;
+        const double coastPixels = clawGravity > 0.0
+            ? (earlyReleaseSpeed * earlyReleaseSpeed) / (2.0 * clawGravity) * METERS_TO_PIXELS
+            : 0.0;
+        // Written long-hand: SharedDefines.h defines a `max` macro, which
+        // breaks any qualified std::max in this translation unit.
+        double earlyReleaseGate = g_pApp->GetGlobalOptions()->minJumpHeight - coastPixels;
+        if (earlyReleaseGate < 0.0)
+        {
+            earlyReleaseGate = 0.0;
+        }
+
+        // How far Claw has climbed in the current jump. Screen y grows
+        // downward, so an ascent is a positive difference.
+        const double jumpAscent =
+            m_JumpStartY - m_pOwner->GetPositionComponent()->GetY();
+
         if (m_pOwner->GetName() == "Claw")
         {
             //LOG("CurrentSpeed.y: " + ToStr(m_CurrentSpeed.y));
@@ -647,6 +720,26 @@ set_velocity:
         else if (ySpeed < 0 && m_IgnoreJump)
         {
             m_CurrentSpeed.y = 0;
+        }
+        // Button released, but the minimum jump height is not reached yet:
+        // keep driving the jump as though it were still held.
+        //
+        // The ascent is measured against m_JumpStartY, NOT m_HeightInAir --
+        // see the note on that member. m_HeightInAir stops advancing the
+        // moment the button comes up, which is precisely when this branch
+        // starts caring, and gating on it drove every short tap to full jump
+        // height because the gate could never be reached.
+        //
+        // velocity.y < 0 is what makes this safe against a ceiling. Anything
+        // that stops Claw's ascent -- a head contact, the m_MaxJumpHeight cut
+        // -- leaves him at zero or falling, and the branch then never fires
+        // again for that jump. m_IsJumping and !m_bIsForcedUp keep it off
+        // rises that are not his own jump: ropes, elevators, springboards.
+        else if (ySpeed >= 0 && velocity.y < 0 && m_IsJumping && !m_bIsForcedUp &&
+                 jumpAscent < earlyReleaseGate && jumpAscent < m_MaxJumpHeight)
+        {
+            SetVelocity(Point(velocity.x,
+                -1.0 * fabs(g_pApp->GetGlobalOptions()->maxJumpSpeed)));
         }
         else if (velocity.y < earlyReleaseSpeed && ySpeed >= 0)
         {

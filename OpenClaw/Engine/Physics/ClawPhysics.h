@@ -120,6 +120,11 @@ extern IGamePhysics* CreateClawPhysics();
 
 const float METERS_TO_PIXELS = 75.0f;
 
+// The b2World's gravity, in m/s^2. Named here rather than left as a literal in
+// VInitialize() because PhysicsComponent needs it to work out how far Claw
+// coasts after the jump is cut, and the two must not drift apart.
+const float WORLD_GRAVITY = 9.8f;
+
 inline b2Vec2 PixelsToMeters(const b2Vec2& pixels)
 {
     return b2Vec2(pixels.x / METERS_TO_PIXELS, pixels.y / METERS_TO_PIXELS);
