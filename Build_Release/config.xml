@@ -70,8 +70,21 @@
     <SpringBoardSpringSpeed>11</SpringBoardSpringSpeed>
     <ClawMinFallHeight>500</ClawMinFallHeight>
     <LoadAllLevelSaves>false</LoadAllLevelSaves>
-    <ShowFps>false</ShowFps>
-    <ShowPosition>false</ShowPosition>
+    <!-- Both on for the movement/jump parity measurement against the 1997
+         original. Set back to false for clean footage.
+
+         ShowFps: frame-rate-dependent physics is a classic cause of
+         "everything moves too fast", and that is a different bug from a
+         mistuned constant, so it is worth seeing the rate on the recording.
+
+         ShowPosition: prints the CAMERA CENTRE, not Claw -- GameHUD.cpp's
+         UpdateCameraPosition() renders m_pCamera->GetPosition() plus half the
+         camera extent over the scale. It tracks Claw only as closely as the
+         camera does, which happens to be 1:1 (measured: the camera moved 155
+         world px while a fixed landmark moved 385 screen px, a ratio of 2.48
+         against the expected 2.50). -->
+    <ShowFps>true</ShowFps>
+    <ShowPosition>true</ShowPosition>
   </GlobalOptions>
   <ControlOptions>
     <UseAlternateControls>false</UseAlternateControls>
