@@ -1,0 +1,285 @@
+#!/usr/bin/env python3
+"""Direct memory reader for Captain Claw (1997 retail and 1.4.5.4 modded) running under Wine/Proton.
+
+Reads internal engine state directly from the process memory via /proc/<pid>/mem:
+  - Claw ObjectA pointer: 0x549d00 (original v1.20) / 0x5365d4 (modded v1.4.5.4)
+  - Coordinates: X, Y
+  - Kinematics & States: RunningSpeedTime, JumpHeight, JumpTime, etc.
+  - Camera: CameraX, CameraY
+  - Engine Timers: MsCount, FrameTime
+
+Zero overhead, no video capture or ffmpeg slicing required.
+"""
+
+import os
+import struct
+import sys
+import time
+from typing import Dict, Optional, Tuple
+
+# Memory mappings for 1997 retail (v1.20) vs 2015 repack (v1.4.5.4)
+ENGINE_PROFILES = {
+    "original": {
+        "claw_ptr_addr": 0x549D00,
+        "camera_x_addr": 0x53D214,
+        "camera_y_addr": 0x53D218,
+        "ms_count_addr": 0x54904C,
+        "frame_time_addr": 0x5BD16C,
+        # ObjectA offsets:
+        "off_x": 0x4C,
+        "off_y": 0x50,
+        "off_v": 0x6C,
+        # ObjectV offsets:
+        "off_pdata": 0x14,
+        # CPlayerData offsets:
+        "p_direction": 0x00,
+        "p_attack": 0x04,
+        "p_throw": 0x08,
+        "p_jump_height": 0x5C,
+        "p_jump_start_y": 0x60,
+        "p_jump_peak_y": 0x64,
+        "p_pistol_ammo": 0x70,
+        "p_magic_ammo": 0x74,
+        "p_dynamite_ammo": 0x78,
+        "p_lives": 0x7C,
+        "p_jump_time": 0xF0,
+        "p_running_speed_time": 0x114,
+    },
+    "modded": {
+        "claw_ptr_addr": 0x5365D4,
+        "camera_x_addr": 0x52A314,
+        "camera_y_addr": 0x52A318,
+        "ms_count_addr": 0x535928,
+        "frame_time_addr": 0x5AAFD8,
+        # ObjectA offsets:
+        "off_x": 0x5C,
+        "off_y": 0x60,
+        "off_v": 0x7C,
+        # ObjectV offsets:
+        "off_pdata": 0x14,
+        # CPlayerData offsets:
+        "p_direction": 0x00,
+        "p_attack": 0x04,
+        "p_throw": 0x08,
+        "p_jump_height": 0x5C,
+        "p_jump_start_y": 0x60,
+        "p_jump_peak_y": 0x64,
+        "p_pistol_ammo": 0x70,
+        "p_magic_ammo": 0x74,
+        "p_dynamite_ammo": 0x78,
+        "p_lives": 0x7C,
+        "p_jump_time": 0xF0,
+        "p_running_speed_time": 0x114,
+    }
+}
+
+class ClawProcessReader:
+    def __init__(self, pid: int, profile_name: str = "original"):
+        self.pid = pid
+        self.profile = ENGINE_PROFILES[profile_name]
+        self.profile_name = profile_name
+        self.mem_file = None
+        self._open_mem()
+
+    def _open_mem(self):
+        try:
+            self.mem_file = open(f"/proc/{self.pid}/mem", "rb", buffering=0)
+        except PermissionError as e:
+            raise PermissionError(f"Cannot open /proc/{self.pid}/mem. Ensure ptrace permissions allow reading.") from e
+
+    def close(self):
+        if self.mem_file:
+            self.mem_file.close()
+            self.mem_file = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        self.close()
+
+    def read_u32(self, addr: int) -> Optional[int]:
+        try:
+            self.mem_file.seek(addr)
+            buf = self.mem_file.read(4)
+            if len(buf) == 4:
+                return struct.unpack("<I", buf)[0]
+        except Exception:
+            pass
+        return None
+
+    def read_i32(self, addr: int) -> Optional[int]:
+        try:
+            self.mem_file.seek(addr)
+            buf = self.mem_file.read(4)
+            if len(buf) == 4:
+                return struct.unpack("<i", buf)[0]
+        except Exception:
+            pass
+        return None
+
+    def write_u32(self, addr: int, val: int) -> bool:
+        try:
+            self.mem_file.seek(addr)
+            self.mem_file.write(struct.pack("<I", val))
+            return True
+        except Exception:
+            pass
+        return False
+
+    def write_bytes(self, addr: int, data: bytes) -> bool:
+        try:
+            self.mem_file.seek(addr)
+            self.mem_file.write(data)
+            return True
+        except Exception:
+            pass
+        return False
+
+    def enable_ghost_mode(self):
+        """Bypasses enemy push/blocking collision in RAM (true ghost mode)."""
+        if self.profile_name == "original":
+            for addr in [0x41d59c, 0x41d5b1, 0x41b2a2, 0x41b2b7]:
+                self.write_u32(addr, 0)
+            # Patch _BlockClaw routines with RET (0xC3) so enemy collisions never stop Claw
+            for addr in [0x421340, 0x421630, 0x421a70]:
+                self.write_bytes(addr, b"\xC3")
+        elif self.profile_name == "modded":
+            for addr in [0x41D4B8, 0x41D4CD]:
+                self.write_u32(addr, 0)
+            # Patch _BlockClaw routines in modded with RET (0xC3)
+            for addr in [0x421450, 0x421160, 0x421890]:
+                self.write_bytes(addr, b"\xC3")
+
+    def purge_obstacles(self) -> int:
+        """Removes all non-player obstacles (crates, enemies, barrels) in RAM to provide an unobstructed runway."""
+        claw_ptr = self.read_u32(self.profile["claw_ptr_addr"])
+        if not claw_ptr:
+            return 0
+        
+        game_ptr = self.read_u32(claw_ptr + 12)
+        if not game_ptr:
+            return 0
+        
+        action_plane = self.read_u32(game_ptr + 0x18)
+        if not action_plane:
+            return 0
+        
+        node_ptr = self.read_u32(action_plane + 0x14)
+        if not node_ptr:
+            return 0
+        
+        purged = 0
+        while node_ptr and node_ptr != 0 and purged < 500:
+            next_node = self.read_u32(node_ptr)
+            obj_ptr = self.read_u32(node_ptr + 8)
+            
+            if obj_ptr and obj_ptr != 0 and obj_ptr != claw_ptr:
+                off_x = self.profile["off_x"]
+                off_y = self.profile["off_y"]
+                # Move off-screen
+                self.write_u32(obj_ptr + off_x, 0xFFFFD8F1) # -9999 as uint32
+                self.write_u32(obj_ptr + off_y, 0xFFFFD8F1) # -9999
+                # Zero out collision flags
+                off_bump = 0xD4 if self.profile_name == "original" else 0xE4
+                off_hit = 0xD8 if self.profile_name == "original" else 0xE8
+                self.write_u32(obj_ptr + off_bump, 0)
+                self.write_u32(obj_ptr + off_hit, 0)
+                purged += 1
+            
+            node_ptr = next_node
+        return purged
+
+    def read_state(self) -> Optional[Dict]:
+        """Reads a complete snapshot of Claw's player state and game timers."""
+        claw_ptr = self.read_u32(self.profile["claw_ptr_addr"])
+        if not claw_ptr or claw_ptr == 0:
+            return None
+
+        # Read ObjectA position
+        x = self.read_i32(claw_ptr + self.profile["off_x"])
+        y = self.read_i32(claw_ptr + self.profile["off_y"])
+        if x is None or y is None:
+            return None
+
+        # Dereference ObjectA->_v -> ObjectV->_p (CPlayerData)
+        v_ptr = self.read_u32(claw_ptr + self.profile["off_v"])
+        pdata_ptr = None
+        if v_ptr and v_ptr != 0:
+            pdata_ptr = self.read_u32(v_ptr + self.profile["off_pdata"])
+
+        state = {
+            "timestamp": time.time(),
+            "x": x,
+            "y": y,
+            "camera_x": self.read_i32(self.profile["camera_x_addr"]),
+            "camera_y": self.read_i32(self.profile["camera_y_addr"]),
+            "ms_count": self.read_i32(self.profile["ms_count_addr"]),
+            "frame_time": self.read_i32(self.profile["frame_time_addr"]),
+            "running_speed_time": None,
+            "jump_height": None,
+            "jump_time": None,
+            "direction": None,
+            "lives": None,
+            "pistol_ammo": None,
+            "magic_ammo": None,
+            "dynamite_ammo": None,
+        }
+
+        if pdata_ptr and pdata_ptr != 0:
+            state["running_speed_time"] = self.read_i32(pdata_ptr + self.profile["p_running_speed_time"])
+            state["jump_height"] = self.read_i32(pdata_ptr + self.profile["p_jump_height"])
+            state["jump_time"] = self.read_i32(pdata_ptr + self.profile["p_jump_time"])
+            state["direction"] = self.read_i32(pdata_ptr + self.profile["p_direction"])
+            state["lives"] = self.read_i32(pdata_ptr + self.profile["p_lives"])
+            state["pistol_ammo"] = self.read_i32(pdata_ptr + self.profile["p_pistol_ammo"])
+            state["magic_ammo"] = self.read_i32(pdata_ptr + self.profile["p_magic_ammo"])
+            state["dynamite_ammo"] = self.read_i32(pdata_ptr + self.profile["p_dynamite_ammo"])
+
+        return state
+
+def find_claw_pid(preferred_target: Optional[str] = None) -> Tuple[Optional[int], Optional[str]]:
+    """Scans candidate processes for the actual Wine process with CLAW.EXE mapped at 0x00400000."""
+    import subprocess
+    try:
+        out = subprocess.check_output(["pgrep", "-i", "-f", "claw"], text=True)
+        pids = [int(p.strip()) for p in out.strip().splitlines() if p.strip()]
+    except Exception:
+        pids = []
+
+    for pid in pids:
+        maps_path = f"/proc/{pid}/maps"
+        if not os.path.exists(maps_path):
+            continue
+        try:
+            with open(maps_path, "r") as f:
+                for line in f:
+                    if "00400000" in line and ("CLAW.EXE" in line or "CLAW.exe" in line):
+                        if "original-claw" in line or preferred_target == "original":
+                            return pid, "original"
+                        elif "claw-1.4.5.4" in line or preferred_target == "modded":
+                            return pid, "modded"
+        except Exception:
+            pass
+    return None, None
+
+if __name__ == "__main__":
+    target = sys.argv[1] if len(sys.argv) > 1 else None
+    pid, detected_target = find_claw_pid(target)
+    if not pid:
+        print("No running Proton CLAW.EXE process found.")
+        sys.exit(1)
+
+    print(f"Attached to PID {pid} (Profile: {detected_target})")
+    reader = ClawProcessReader(pid, detected_target)
+    try:
+        while True:
+            st = reader.read_state()
+            if st:
+                print(f"\rX: {st['x']:5d} | Y: {st['y']:5d} | Cam: ({st['camera_x']}, {st['camera_y']}) | "
+                      f"SpeedTimer: {st['running_speed_time']} ms | JumpH: {st['jump_height']}", end="", flush=True)
+            else:
+                print("\r[Waiting for game level to load / Claw object to spawn...]", end="", flush=True)
+            time.sleep(0.02)
+    except KeyboardInterrupt:
+        print("\nDetached.")
