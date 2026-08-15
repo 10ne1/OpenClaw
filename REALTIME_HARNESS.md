@@ -160,6 +160,11 @@ Writing `0xC3` (`RET`) to the `_BlockClaw` routine entry points in
   `4.60` = $345.0$ px/s citing original telemetry; the telemetry does not
   support it, and the original measures 323-332 px/s. Reverted.)
 - **Step Delay**: Exactly **$1.500\text{ s}$** of continuous directional movement required to engage sprint tier. Stopping or turning around resets the timer.
+  **Airborne time does not count**: in the original the timer freezes for the
+  whole of a jump or a fall and resumes on landing, so the wall-clock delay is
+  $1.500\text{ s}$ plus any airtime. OpenClaw currently counts airborne time
+  (`PhysicsComponent.cpp`), which is a parity gap in its own right — see
+  section 4.6.
 
 ### 2. Vertical Jump Kinematics
 - **Rise Velocity**: `5.60 m/s` = **$420.0\text{ px/s}$** (`MaxJumpSpeed` in `config.xml`).
@@ -183,6 +188,47 @@ Writing `0xC3` (`RET`) to the `_BlockClaw` routine entry points in
 ### 5. Short Tap Hop & Early Release Cutoff
 - **Design**: When the jump button is released early (tap hop), upward velocity is clamped to **`-3.90`** ($-292.5\text{ px/s}$) in `PhysicsComponent.cpp`.
 - **Parity Result**: Balances height ($43.2\text{ px}$ vs $45.0\text{ px}$, $\Delta = -1.8\text{ px}$) and airtime ($0.361\text{ s}$ vs $0.337\text{ s}$, $\Delta = +24\text{ ms}$) within strict platformer tolerance.
+
+### 6. The sprint timer counts GROUNDED time only (measured 2026-08-15)
+
+Read directly out of the original's `RunningSpeedTime` at 200 Hz. The counter
+decrements by the frame's milliseconds while Claw runs on the ground, and
+**freezes for the whole of any airborne stretch**, resuming on landing. It does
+not reset: the tier progress is preserved across a jump.
+
+`run` scenario, Claw walking right off the 64 px ledge at $x \approx 820$
+(`t` relative to the first sample, one line per changed value):
+
+```text
+      t       x       y    rst
+  0.937     812    4730   1050
+  0.954     816    4730   1033
+  0.971     821    4730   1033   <- steps off, counter freezes
+  1.004     830    4734   1033
+  1.071     848    4748   1033
+  1.155     870    4779   1033
+  1.188     875    4794   1033   <- lands
+  1.204     879    4794   1016   <- counter resumes
+```
+
+The freeze is exactly as long as the airtime, and the game's own millisecond
+clock keeps ticking through it (16-17 ms per frame, verified against
+`ms_count`), so this is the engine's rule and not a stall or a dropped frame.
+The same thing happens over a jump: in `sprint-jump` the counter holds at 482
+for the entire $0.63\text{ s}$ arc, $y$ $4754 \to 4609 \to 4694$.
+
+Consequences:
+
+- **Wall-clock delay = $1.500\text{ s}$ + airtime.** On flat ground the original
+  steps at $1.482$-$1.499\text{ s}$ (measured on the leftward leg of
+  `sprint-turn`, $y$ constant throughout), matching the documented 1500 ms
+  `SetRunningSpeedTime` default and the README's video measurement. On the `run`
+  scenario's terrain it steps at $1.71$-$1.73\text{ s}$, the difference being the
+  $\approx 0.23\text{ s}$ drop off the ledge.
+- **OpenClaw counts airborne time**, so it steps at its configured
+  $1.483\text{ s}$ on the same terrain. That $\approx 0.22\text{ s}$ gap is the
+  whole of the `run` scenario's Sprint Step failure; `runningSpeedTime` itself
+  is correct at 1500 and must not be retuned to close it.
 
 ---
 
@@ -211,8 +257,9 @@ dropped. It has already paid for itself twice:
   both are Proton. Two such biases were found and fixed by hand in
   `analyze_telemetry`, both in the sprint-step metric: input latency relative to
   the first sample (~0.22 s native-vs-Proton) and the two engines' sprint
-  counters not meaning the same thing. Anything comparing the native path
-  against the Proton path needs checking by argument, not by the control.
+  counters not meaning the same thing (the original's counts grounded time only,
+  section 4.6). Anything comparing the native path against the Proton path needs
+  checking by argument, not by the control.
 
 ### `--skip-control`
 
@@ -273,12 +320,16 @@ currently **4.60 (345 px/s)**, set by commit `2806f82` on the stated basis of
 "original 1997 engine telemetry"; the telemetry does not support it. The earlier
 value of **4.41 (331 px/s)** matches both measurement methods.
 
-**The sprint step is early.** OpenClaw steps at 1.483 s (its configured
-`runningSpeedTime` of 1500 ms), both Windows builds at ~1.72 s. Confirmed by two
-independent detection methods that agree to 0.02 s (engine sprint counter, and
-displacement-over-a-time-window crossing the tier midpoint). Note this
-contradicts the README's "1.500 s to the millisecond" video finding, so the
-target itself needs settling before `runningSpeedTime` is changed.
+**The sprint step is early, and `runningSpeedTime` is not the reason.** OpenClaw
+steps at 1.483 s (its configured `runningSpeedTime` of 1500 ms), both Windows
+builds at ~1.72 s, confirmed by two independent detection methods agreeing to
+0.02 s (the engine sprint counter and displacement-over-a-time-window crossing
+the tier midpoint). This looked like a contradiction of the README's "1.500 s to
+the millisecond" video finding; it is not. **The original's timer counts
+grounded time only** (section 4.6), and this scenario drops Claw 64 px off a
+ledge partway through, which costs it ~0.23 s of frozen counter. On flat ground
+the original steps at 1.482-1.499 s. Both numbers were right all along; the
+missing mechanic is the airborne freeze, not a different step target.
 
 ---
 

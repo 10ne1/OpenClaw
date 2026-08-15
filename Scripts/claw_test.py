@@ -334,12 +334,16 @@ def analyze_telemetry(samples: List[TelemetrySample]) -> Dict:
     #  1. Time from the first telemetry sample includes the input latency of the
     #     path under test. Native and Proton differ by ~0.22 s, which is 15% of
     #     the 1.500 s being measured. Hence: relative to move_start_time.
-    #  2. The engines' counters do not mean the same thing (OpenClaw's runs
-    #     0 -> 1500, the original's counts 1500 -> 0) and the original's does not
-    #     start at the instant Claw starts moving. Reading the step off the
-    #     counter put the two Windows builds at ~1.72 s where the original is
-    #     independently known to step at 1.500 s. Hence: off the measured speed,
-    #     which is what the video rig measured too.
+    #  2. The engines' counters do not mean the same thing. OpenClaw's runs
+    #     0 -> 1500 and counts every millisecond of held direction; the
+    #     original's counts 1500 -> 0 and counts only GROUNDED time -- it
+    #     freezes for the whole of any jump or fall and resumes on landing
+    #     (measured; see the README's "Sprint timer" section). On this level's
+    #     terrain the run scenario drops Claw 64 px off a ledge, so the
+    #     original's counter reaches 0 at ~1.72 s of wall clock while having
+    #     counted 1.500 s. Reading the step off either counter would therefore
+    #     compare two different quantities. Hence: off the measured speed, which
+    #     is the player-visible step and is what the video rig measured too.
     #
     # The step is the first point where speed crosses the midpoint between the
     # two tier means. Speed here is DISPLACEMENT OVER A FIXED TIME WINDOW, not
