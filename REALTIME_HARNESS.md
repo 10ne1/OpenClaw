@@ -186,8 +186,17 @@ Writing `0xC3` (`RET`) to the `_BlockClaw` routine entry points in
 - **Benefits**: Exact decimal millisecond alignment with zero floating-point accumulation drift, frame-rate independence, and sub-millimeter parity across all displays (60Hz, 144Hz, 240Hz).
 
 ### 5. Short Tap Hop & Early Release Cutoff
-- **Design**: When the jump button is released early (tap hop), upward velocity is clamped to **`-3.90`** ($-292.5\text{ px/s}$) in `PhysicsComponent.cpp`.
-- **Parity Result**: Balances height ($43.2\text{ px}$ vs $45.0\text{ px}$, $\Delta = -1.8\text{ px}$) and airtime ($0.361\text{ s}$ vs $0.337\text{ s}$, $\Delta = +24\text{ ms}$) within strict platformer tolerance.
+- **Design**: When the jump button is released early (tap hop), upward velocity is clamped to **`-3.90`** ($-292.5\text{ px/s}$) in `PhysicsComponent.cpp`, read from `<EarlyJumpReleaseSpeed>`.
+- **Superseded as a parity claim (2026-08-16).** This used to say the clamp
+  "balances height ($43.2$ px vs $45.0$ px) and airtime within strict platformer
+  tolerance". A hold sweep (`hop-sweep`, section 7.3) shows that single point is
+  not a like-for-like comparison: **the original has a 45 px minimum jump
+  height**, flat for every hold from 20 to 65 ms, while OpenClaw's hop rises
+  linearly from zero at $\approx 409\text{ px/s}$ with no floor at all. The
+  60 ms tap sits on the original's flat floor and on the steepest part of
+  OpenClaw's ramp, so agreeing there is a coincidence of the chosen tap length.
+  No value of the clamp can fix it; a minimum jump height is the missing
+  mechanic. The clamp's own model is confirmed sound — see TODO item 6.
 
 ### 6. The sprint timer counts GROUNDED time only (measured 2026-08-15)
 
@@ -298,13 +307,21 @@ Jump Height (px)     |     134.0 |     134.0 |     135.5 |        +0.0 px (+0.0%
 
 ### Short Tap Hop (`standing-jump-short`)
 
-**Passes, but is not repeatable.** Two runs of the identical scenario gave
+**Passes, and the pass means nothing.** Two runs of the identical scenario gave
 OpenClaw heights of **39.1 px** (FAIL) and **43.1 px** (PASS), while both Windows
-builds returned exactly **45.0 px** on both runs with a control of `+0.0 px`.
-The rig is not the problem: **OpenClaw's short hop is sensitive to input timing
-in a way the original's is not.** The 60 ms synthetic tap lands on a different
-number of frames from run to run. Treat any single short-hop result as
-provisional.
+builds returned exactly **45.0 px** with a control of `+0.0 px`.
+
+This was read as OpenClaw being timing-sensitive where the original is not.
+**The hold sweep of 2026-08-16 says otherwise on both counts.** OpenClaw's
+worst spread at a fixed hold is 4 px against the original's 10 px, and each is
+exactly one frame of rise (OpenClaw $7.0\text{ ms} \times 0.41\text{ px/ms}$,
+the original $16.7\text{ ms} \times 0.58\text{ px/ms}$) — OpenClaw is the
+*steadier* of the two. The original looks perfectly repeatable at 60 ms only
+because 60 ms lands on its **45 px minimum-height floor**, where a frame of
+jitter costs nothing.
+
+So this scenario measures one arbitrary point on two differently-shaped curves.
+Use `hop-sweep` (section 7.3) instead; it measures the shape.
 
 ```text
 Metric               |  Original |    Modded |  OpenClaw |     Control (mod-orig) |       Parity (oc-orig) | CTRL  | PARITY
@@ -378,7 +395,38 @@ leaves a ledge when the original does (1.614 → 1.670 s).
 Each build takes roughly 25-40 s (Proton launch, level load, scenario, cleanup),
 so a full three-way comparison is about 2 minutes.
 
-### 3. Telemetry Artifacts
+### 3. Hop Height vs Jump Hold (`hop-sweep`)
+
+Sweeps the jump-button hold duration and reports the resulting apex height, so
+the *shape* of a build's jump-cut curve is measured rather than one point on it.
+Added 2026-08-16 for TODO item 6, where a single 60 ms tap had been mistaken for
+a like-for-like comparison.
+
+```bash
+# All three builds, default 12-rung ladder from 20 ms to 500 ms:
+~/Games/claw-test.py hop-sweep
+
+# One build, two passes of the ladder, to separate curve shape from scatter:
+~/Games/claw-test.py hop-sweep --target openclaw --passes 2
+
+# Custom ladder, e.g. to bracket a suspected floor:
+~/Games/claw-test.py hop-sweep --target original --holds 20,40,60,80,100
+```
+
+Every hop in a sweep happens **in one launch**. Relaunching per data point would
+cost a Proton startup each and would confound hold duration with run-to-run
+variation, which is the thing being measured. Each tap is tagged with the index
+of the next telemetry sample to arrive, not a wall-clock time: the two sides do
+not share a timebase (OpenClaw stamps SDL ticks since its own process start, the
+Proton collector stamps unix epoch), so a sample index is the only mark that can
+be placed on both traces. Jumps are then paired to taps within a 0.6 s window,
+generous enough for the ~0.22 s native-vs-Proton input latency and far inside
+the 1.4 s between hops.
+
+The `--passes 2` spread column is the determinism measure: same binary, same
+scripted input, repeated. Expect roughly one frame of rise (section 4.5).
+
+### 4. Telemetry Artifacts
 Telemetry data is automatically recorded to disk per run:
 - **JSON Time-Series**: `~/Games/claw-telemetry/<scenario>/<target>.json`
 - **CSV Time-Series**: `~/Games/claw-telemetry/<scenario>/<target>.csv` (columns: `t,x,y,vx,vy,cmd_x,cmd_y,sprint_ms,jumping,falling`)

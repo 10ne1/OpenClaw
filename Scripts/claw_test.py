@@ -51,7 +51,49 @@ KEYMAPS = {
     },
 }
 
+# The jump-button hold durations the hop sweep walks, in milliseconds.
+#
+# Chosen to straddle every quantum in the chain, of which OpenClaw has two and
+# they do not divide each other:
+#
+#   original   60 Hz, 16.7 ms. One rate: input, logic and render together.
+#   openclaw   ~143 Hz, 7.0 ms (vsync on this 144 Hz panel; measured, median
+#              dt over six saved telemetry runs). This is the rate of
+#              SDL_PollEvent -- so of SEEING the key release -- and of
+#              PhysicsComponent::VOnUpdate, which holds the early-release
+#              clamp.
+#              200 Hz, 5.0 ms exact. Box2D's fixed timestep, run from an
+#              accumulator in ClawPhysics::VOnUpdate (2bcc5a0), so the number
+#              of physics steps taken per frame alternates 1/2 depending on
+#              the accumulator's carried remainder.
+#
+# A ladder this fine resolves whether hop height moves in quantum-sized steps
+# or continuously. The top of the ladder is past the point where the jump is
+# no longer "early released" at all, which gives the full-jump height as the
+# ceiling on the same axis.
+HOP_SWEEP_HOLDS_MS = [20, 35, 50, 65, 80, 100, 125, 150, 200, 250, 350, 500]
+
+def build_hop_sweep(holds_ms: List[int] = None, passes: int = 1) -> List[Tuple]:
+    """Steps for the hop sweep: one hop per hold duration, `passes` times over.
+
+    Every hop happens in a single game launch. Relaunching per data point would
+    cost ~15 s of Proton startup each and, worse, would confound hold duration
+    with run-to-run variation -- which is the very thing being measured.
+    """
+    holds_ms = holds_ms or HOP_SWEEP_HOLDS_MS
+    steps = [(0.5, "wait", None)]
+    for _ in range(passes):
+        for ms in holds_ms:
+            # 1.2 s of settle after release, matching standing-jump: the full
+            # jump is 0.70 s of airtime, so Claw is stationary well before the
+            # next hop starts.
+            steps.append((0.0, "tap", "jump", ms / 1000.0))
+            steps.append((1.2, "wait", None))
+    return steps
+
 # Test scenarios tailored for Level 1 clearing area (delay_before, action, key)
+# A "tap" step may carry a fourth element, the hold duration in seconds; without
+# it the VirtualKeyboard default (60 ms) applies.
 SCENARIOS = {
     "run": [
         (0.5, "wait", None),
@@ -99,6 +141,7 @@ SCENARIOS = {
         (0.0, "up", "left"),
         (0.5, "wait", None),
     ],
+    "hop-sweep": build_hop_sweep(),
     "sprint-pause": [
         (0.5, "wait", None),
         (0.0, "down", "right"),
@@ -281,7 +324,7 @@ def _windowed_speed_series(frames: List[TelemetrySample], win: float) -> List[Tu
             series.append((f.t, abs(frames[j].x - f.x) / dt))
     return series
 
-def analyze_telemetry(samples: List[TelemetrySample]) -> Dict:
+def analyze_telemetry(samples: List[TelemetrySample], min_jump_height: float = 15.0) -> Dict:
     """Computes high-level kinematic metrics from sample trajectory."""
     if len(samples) < 5:
         return {"error": "Not enough samples recorded"}
@@ -395,7 +438,7 @@ def analyze_telemetry(samples: List[TelemetrySample]) -> Dict:
             if (not s.jumping and not s.falling and s.y >= jump_start_y - 2.0) or (s.y >= jump_start_y - 1.0 and (s.t - jump_start_t) > 0.15):
                 airtime = s.t - jump_start_t
                 height = jump_start_y - jump_min_y
-                if height > 15.0 and airtime > 0.15:
+                if height > min_jump_height and airtime > 0.15:
                     jumps.append({
                         "start_t": round(jump_start_t, 3),
                         "airtime": round(airtime, 3),
@@ -458,7 +501,8 @@ LEVEL_CHEATS = {
 }
 
 def execute_scenario(target: str, scenario_name: str, level_num: int = 2,
-                     ghost: bool = False) -> Tuple[Dict, List[TelemetrySample]]:
+                     ghost: bool = False, steps: List[Tuple] = None,
+                     min_jump_height: float = 15.0) -> Tuple[Dict, List[TelemetrySample]]:
     """Runs a scenario against the target game and collects live telemetry.
 
     ghost: opt into the Proton-side RAM patches (collision bypass + the
@@ -469,11 +513,17 @@ def execute_scenario(target: str, scenario_name: str, level_num: int = 2,
     mode also patches opcodes without verifying them (TODO item 8) and the
     purge has never found the object list (item 7), so leaving them on by
     default meant every run carried both risks to no purpose.
+
+    steps: run these instead of the named scenario's own, for scenarios built
+    to order (the hop sweep). scenario_name still names the output files.
     """
-    if scenario_name not in SCENARIOS:
-        raise ValueError(f"Unknown scenario '{scenario_name}'")
+    if steps is None:
+        if scenario_name not in SCENARIOS:
+            raise ValueError(f"Unknown scenario '{scenario_name}'")
+        steps = SCENARIOS[scenario_name]
 
     keymap = KEYMAPS[target]
+    inputs: List[Dict] = []
     vk = VirtualKeyboard()
     samples: List[TelemetrySample] = []
     stop_flag = [False]
@@ -573,8 +623,9 @@ def execute_scenario(target: str, scenario_name: str, level_num: int = 2,
 
     # Execute scenario steps
     print(f"[{target}] Driving scenario: {scenario_name}...")
-    steps = SCENARIOS[scenario_name]
-    for delay, action, key_name in steps:
+    for step in steps:
+        delay, action, key_name = step[0], step[1], step[2]
+        hold_s = step[3] if len(step) > 3 else None
         if delay > 0:
             time.sleep(delay)
         if action == "wait":
@@ -583,12 +634,21 @@ def execute_scenario(target: str, scenario_name: str, level_num: int = 2,
         if not key_code:
             continue
 
+        # Mark the input against the sample stream rather than against the wall
+        # clock. The two sides do not share a timebase -- OpenClaw's telemetry
+        # `t` is SDL ticks since its own process start, the Proton collector
+        # stamps unix epoch -- so a wall-clock timestamp could not be placed on
+        # either target's trace. The index of the next sample to arrive can.
+        if action in ("down", "up", "tap"):
+            inputs.append({"idx": len(samples), "action": action,
+                           "key": key_name, "hold_s": hold_s})
+
         if action == "down":
             vk.press(key_code)
         elif action == "up":
             vk.release(key_code)
         elif action == "tap":
-            vk.tap(key_code)
+            vk.tap(key_code, hold_s) if hold_s else vk.tap(key_code)
 
     time.sleep(0.5)
     stop_flag[0] = True
@@ -609,10 +669,21 @@ def execute_scenario(target: str, scenario_name: str, level_num: int = 2,
 
     collector_thread.join(timeout=1.0)
 
+    # Resolve each input's sample index to a time on this target's own trace,
+    # before analyze_telemetry rebases the samples to t=0.
+    for inp in inputs:
+        i = min(inp["idx"], len(samples) - 1) if samples else None
+        inp["t"] = samples[i].t if i is not None else None
+
     # Save to disk
     json_path, csv_path = save_telemetry_samples(target, scenario_name, samples)
 
-    analysis = analyze_telemetry(samples)
+    t0 = samples[0].t if samples else 0.0
+    analysis = analyze_telemetry(samples, min_jump_height=min_jump_height)
+    for inp in inputs:
+        if inp["t"] is not None:
+            inp["t"] = round(inp["t"] - t0, 3)
+    analysis["inputs"] = inputs
     analysis["json_path"] = json_path
     analysis["csv_path"] = csv_path
     return analysis, samples
@@ -791,6 +862,94 @@ def run_compare(scenario: str, level_num: int = 1, skip_control: bool = False,
         print(">>> CONTROL: PASSED (modded agrees with original, so the rig resolves this scenario)")
         print(">>> RESULT: PARITY REGRESSION DETECTED <<<\n")
 
+def run_hop_sweep(targets: List[str], level_num: int = 1, passes: int = 1,
+                  holds_ms: List[int] = None):
+    """Hop height as a function of how long the jump button is held.
+
+    Answers TODO item 6. OpenClaw's short hop varies run to run (39-43 px on a
+    fixed 60 ms tap) while both Windows builds return exactly 45.0 px every
+    time, so the question is not "is OpenClaw's number right" but "what shape
+    is the original's curve" -- a step function that quantises every short
+    release to the same height, or a continuous one that OpenClaw is merely
+    sampling noisily.
+
+    A single tap length cannot tell those apart. This walks the hold duration
+    across both engines' frame times and reports the whole curve.
+    """
+    holds_ms = holds_ms or HOP_SWEEP_HOLDS_MS
+    steps = build_hop_sweep(holds_ms, passes)
+
+    print(f"\n--- HOP SWEEP: {len(holds_ms)} hold durations x {passes} pass(es) "
+          f"(Level {level_num}) ---")
+    print(f"--- Holds (ms): {', '.join(str(h) for h in holds_ms)} ---")
+    print(f"--- Targets: {', '.join(targets)} ---")
+
+    results: Dict[str, List[List[Optional[float]]]] = {}
+    for i, target in enumerate(targets):
+        if i > 0:
+            time.sleep(1.0)
+        try:
+            analysis, _ = execute_scenario(target, "hop-sweep", level_num=level_num,
+                                           steps=steps, min_jump_height=4.0)
+        except Exception as ex:
+            print(f"[{target}] RUN FAILED: {ex}")
+            results[target] = [[None] * passes for _ in holds_ms]
+            continue
+
+        taps = [inp for inp in analysis.get("inputs", []) if inp["action"] == "tap"]
+        jumps = analysis.get("jumps") or []
+        print(f"[{target}] {len(taps)} taps driven, {len(jumps)} jumps detected")
+
+        # Pair each tap with the first jump that starts after it. The window
+        # runs to 0.6 s because native and Proton input latency differ by
+        # ~0.22 s; hops are 1.4 s apart, so nothing can be paired ambiguously.
+        grid = [[None] * passes for _ in holds_ms]
+        for n, tap in enumerate(taps):
+            if tap["t"] is None:
+                continue
+            row, col = n % len(holds_ms), n // len(holds_ms)
+            if col >= passes:
+                break
+            for j in jumps:
+                if -0.05 <= j["start_t"] - tap["t"] <= 0.6:
+                    grid[row][col] = j["height"]
+                    break
+        results[target] = grid
+
+    width = 26 + 16 * len(targets)
+    print("\n" + "=" * width)
+    print(f" HOP HEIGHT vs JUMP HOLD (LEVEL {level_num}, {passes} pass(es))")
+    print("=" * width)
+    header = f"{'Hold (ms)':>9} |"
+    for t in targets:
+        header += f" {t[:12]:>13} |"
+    print(header)
+    print("-" * width)
+    for r, ms in enumerate(holds_ms):
+        line = f"{ms:>9} |"
+        for t in targets:
+            vals = [v for v in results[t][r] if v is not None]
+            if not vals:
+                line += f" {'no hop':>13} |"
+            elif len(vals) == 1:
+                line += f" {vals[0]:>13.1f} |"
+            else:
+                line += f" {min(vals):>6.1f}-{max(vals):<6.1f} |"
+        print(line)
+    print("=" * width)
+
+    # The scatter within one hold duration is the determinism measure: it is
+    # the same engine, same binary, same scripted input, repeated.
+    for t in targets:
+        spreads = []
+        for row in results[t]:
+            vals = [v for v in row if v is not None]
+            if len(vals) > 1:
+                spreads.append(max(vals) - min(vals))
+        if spreads:
+            print(f" {t:<10} worst spread at a fixed hold: {max(spreads):.1f} px")
+    print()
+
 def main():
     parser = argparse.ArgumentParser(description="Real-Time OpenClaw Parity Testing Agent")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -819,6 +978,20 @@ def main():
                              "so it was an asymmetry against OpenClaw, and no current scenario "
                              "meets an enemy.")
 
+    # Hop sweep
+    p_hop = subparsers.add_parser(
+        "hop-sweep",
+        help="Hop height as a function of jump-button hold time, across builds")
+    p_hop.add_argument("--target", action="append", dest="targets",
+                       choices=["original", "modded", "openclaw"],
+                       help="Target to sweep; repeatable. Default: all three.")
+    p_hop.add_argument("--level", type=int, default=1, help="Level number (default: 1)")
+    p_hop.add_argument("--passes", type=int, default=1,
+                       help="Repeats of the whole ladder in one launch (default: 1). "
+                            "Two or more are needed to see run-to-run scatter.")
+    p_hop.add_argument("--holds", type=str, default=None,
+                       help="Comma-separated hold durations in ms, overriding the default ladder.")
+
     # List
     subparsers.add_parser("list", help="List available scenarios")
 
@@ -835,6 +1008,10 @@ def main():
     elif args.command == "compare":
         run_compare(args.scenario, level_num=args.level, skip_control=args.skip_control,
                     ghost=args.ghost)
+    elif args.command == "hop-sweep":
+        holds = [int(h) for h in args.holds.split(",")] if args.holds else None
+        run_hop_sweep(args.targets or ["original", "modded", "openclaw"],
+                      level_num=args.level, passes=args.passes, holds_ms=holds)
 
 if __name__ == "__main__":
     main()
