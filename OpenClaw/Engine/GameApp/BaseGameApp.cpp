@@ -20,6 +20,8 @@
 #include "../Resource/Loaders/PcxLoader.h"
 #include "../Resource/Loaders/PngLoader.h"
 
+#include "../Actor/Components/PositionComponent.h"
+#include "../Actor/Components/PhysicsComponent.h"
 #include "BaseGameApp.h"
 
 #include <cctype>
@@ -55,6 +57,24 @@ BaseGameApp::BaseGameApp()
 
 bool BaseGameApp::Initialize(int argc, char** argv)
 {
+    for (int i = 1; i < argc; ++i)
+    {
+        std::string arg = argv[i];
+        if (arg == "--telemetry")
+        {
+            m_DebugOptions.telemetryMode = true;
+        }
+        else if (arg == "--skip-menu")
+        {
+            m_DebugOptions.bSkipMenu = true;
+        }
+        else if (arg == "--level" && i + 1 < argc)
+        {
+            m_DebugOptions.bSkipMenu = true;
+            m_DebugOptions.skipMenuToLevel = std::atoi(argv[++i]);
+        }
+    }
+
     RegisterEngineEvents();
     VRegisterGameEvents();
 
@@ -243,6 +263,26 @@ void BaseGameApp::StepLoop() {
             }
             
             //m_pGame->VRenderDiagnostics();
+
+            if (m_DebugOptions.telemetryMode)
+            {
+                StrongActorPtr pClaw = m_pGame->GetClawActor();
+                if (pClaw)
+                {
+                    auto pPos = MakeStrongPtr(pClaw->GetComponent<PositionComponent>(PositionComponent::g_Name));
+                    auto pPhys = MakeStrongPtr(pClaw->GetComponent<PhysicsComponent>(PhysicsComponent::g_Name));
+                    if (pPos && pPhys)
+                    {
+                        Point speed = pPhys->GetCurrentSpeed();
+                        printf("{\"telemetry\":true,\"t\":%u,\"x\":%.1f,\"y\":%.1f,\"vx\":%.2f,\"vy\":%.2f,\"sprint_ms\":%u,\"jumping\":%s,\"falling\":%s}\n",
+                            now, pPos->GetX(), pPos->GetY(), speed.x * 75.0, speed.y * 75.0,
+                            (unsigned int)pPhys->GetRunningSpeedTimerMs(),
+                            pPhys->IsJumping() ? "true" : "false",
+                            pPhys->IsFalling() ? "true" : "false");
+                        fflush(stdout);
+                    }
+                }
+            }
         }
 
         // Artificially decrease fps. Configurable from console

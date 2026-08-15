@@ -204,6 +204,7 @@ struct DebugOptions
         bSkipMenu = false;
         lastImplementedLevel = 7;
         skipMenuToLevel = 9;
+        telemetryMode = false;
     }
 
     int cpuDelayMs;
@@ -211,6 +212,7 @@ struct DebugOptions
     int lastImplementedLevel;
     int skipMenuToLevel;
     bool bSkipBossFightIntro;
+    bool telemetryMode;
 };
 
 struct LevelMetadata

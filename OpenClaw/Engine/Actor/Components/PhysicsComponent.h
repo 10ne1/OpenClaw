@@ -72,6 +72,9 @@ public:
     bool IsClimbing() { return m_IsClimbing; }
     bool IsOnLadder() { return m_OverlappingLaddersList.size() > 0; }
     Point GetClimbingSpeed() { return m_ClimbingSpeed; }
+    Point GetCurrentSpeed() const { return m_CurrentSpeed; }
+    uint32 GetRunningSpeedTimerMs() const { return m_RunningSpeedTimerMs; }
+    Direction GetRunSpeedDirection() const { return m_RunSpeedDirection; }
 
     void SetFalling(bool falling);
     void SetJumping(bool jumping);
