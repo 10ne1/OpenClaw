@@ -6,11 +6,28 @@ This document describes the real-time instrumentation, physics architecture deci
 
 ## 1. Overview & Architecture
 
-The **Real-Time Testing Agent** (`~/Games/claw-test.py` / `openclaw-project/claw_test.py` / `OpenClaw/Scripts/claw_test.py`) operates with **zero video recording**:
+The **Real-Time Testing Agent** operates with **zero video recording**:
 - **Proton Targets (`original` & `modded`)**: Reads internal engine state directly from Linux process memory (`/proc/<PID>/mem`) at 200 Hz via `claw_mem.py`.
 - **OpenClaw (Native Target)**: Streams structured JSON telemetry per frame over stdout via `--telemetry`.
 - **Feedback Loop**: **2–4 seconds per scenario**, with exact sub-millisecond timestamps, velocities, and coordinates.
 - **Lifecycle Management**: Automatically focuses windows under Sway, drives virtual keystrokes via `/dev/uinput`, and **cleanly terminates all game processes and windows upon test completion**.
+
+### Where the harness lives
+
+There is **one master copy of each harness file, in this repository**, so that a
+change to the engine's telemetry format and the change to the parser that reads
+it land in the same commit:
+
+| Master (in git) | Symlinked from |
+|---|---|
+| `OpenClaw/Scripts/claw_test.py` | `~/Games/claw-test.py`, `openclaw-project/claw_test.py` |
+| `OpenClaw/Scripts/claw_mem.py` | `openclaw-project/claw_mem.py` |
+| `OpenClaw/REALTIME_HARNESS.md` | `openclaw-project/REALTIME_HARNESS.md` |
+
+These were three byte-identical duplicated pairs until 2026-08-15. **Do not
+re-create the copies**: `claw_test.py` does `from claw_mem import ...`, which
+resolves relative to the *resolved* symlink target, so both files must stay in
+the same real directory.
 
 ---
 

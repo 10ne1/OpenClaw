@@ -33,3 +33,7 @@ Build_Release/vim.exe.stackdump
 *.ipdb
 *.exp
 Build_Release/openclaw
+
+# Python bytecode from the test harness scripts
+__pycache__/
+*.pyc
