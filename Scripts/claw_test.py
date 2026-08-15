@@ -441,8 +441,19 @@ LEVEL_CHEATS = {
     14: "mpclawteamtulez",
 }
 
-def execute_scenario(target: str, scenario_name: str, level_num: int = 2) -> Tuple[Dict, List[TelemetrySample]]:
-    """Runs a scenario against the target game and collects live telemetry."""
+def execute_scenario(target: str, scenario_name: str, level_num: int = 2,
+                     ghost: bool = False) -> Tuple[Dict, List[TelemetrySample]]:
+    """Runs a scenario against the target game and collects live telemetry.
+
+    ghost: opt into the Proton-side RAM patches (collision bypass + the
+    obstacle purge). OFF by default. These only ever applied to the two
+    Windows builds -- OpenClaw's equivalent is the --no-enemies launch flag --
+    so they were an asymmetry between the two sides of every comparison, for
+    no measured benefit: none of the current scenarios meets an enemy. Ghost
+    mode also patches opcodes without verifying them (TODO item 8) and the
+    purge has never found the object list (item 7), so leaving them on by
+    default meant every run carried both risks to no purpose.
+    """
     if scenario_name not in SCENARIOS:
         raise ValueError(f"Unknown scenario '{scenario_name}'")
 
@@ -528,14 +539,17 @@ def execute_scenario(target: str, scenario_name: str, level_num: int = 2) -> Tup
             time.sleep(2.0)
             samples.clear()
 
-        # Enable invisibility + godmode (MPCASPER + MPKFA) + RAM collision bypass
-        print(f"[{target}] Enabling Ghost/Invisibility mode (mpcasper + mpkfa + RAM collision bypass)...")
-        reader.enable_ghost_mode()
-        focus_game_window(target)
-        time.sleep(0.3)
-        # Purge all enemy actors, crates, and solid obstacles in RAM for an unobstructed runway
-        purged = reader.purge_obstacles()
-        print(f"[{target}] Purged {purged} obstacle/enemy objects from active level in RAM.")
+        if ghost:
+            # RAM collision bypass. NOTE: despite what this used to print, no
+            # cheat code is ever typed -- mpcasper and mpkfa appeared only in
+            # the message, never in the input. This is opcode patching alone.
+            print(f"[{target}] Enabling RAM collision bypass (--ghost)...")
+            reader.enable_ghost_mode()
+            focus_game_window(target)
+            time.sleep(0.3)
+            # Clear a runway. Has never actually found the object list.
+            purged = reader.purge_obstacles()
+            print(f"[{target}] Purged {purged} obstacle/enemy objects from active level in RAM.")
 
     focus_game_window(target)
     time.sleep(1.0)
@@ -648,7 +662,8 @@ def _format_delta(delta: float, base: float, unit: str, fmt: str) -> str:
     sign_fmt = "{:+" + fmt.strip("{:}") + "}"
     return f"{sign_fmt.format(delta)} {unit} ({pct:+.1f}%)"
 
-def run_compare(scenario: str, level_num: int = 1, skip_control: bool = False):
+def run_compare(scenario: str, level_num: int = 1, skip_control: bool = False,
+                ghost: bool = False):
     """Three-way differential parity check.
 
     Runs all three builds on the same scenario and reports two independent
@@ -680,7 +695,8 @@ def run_compare(scenario: str, level_num: int = 1, skip_control: bool = False):
         if i > 0:
             time.sleep(1.0)
         try:
-            analyses[target], _ = execute_scenario(target, scenario, level_num=level_num)
+            analyses[target], _ = execute_scenario(target, scenario, level_num=level_num,
+                                                   ghost=ghost)
         except Exception as ex:
             print(f"[{target}] RUN FAILED: {ex}")
             analyses[target] = {"error": str(ex)}
@@ -768,6 +784,11 @@ def main():
     p_run.add_argument("scenario", choices=list(SCENARIOS.keys()), help="Scenario to execute")
     p_run.add_argument("--target", choices=["original", "modded", "openclaw"], default="openclaw", help="Target game")
     p_run.add_argument("--level", type=int, default=1, help="Level number to test on (default: 1)")
+    p_run.add_argument("--ghost", action="store_true",
+                       help="Apply the Proton-side RAM collision bypass and obstacle purge. "
+                            "Off by default: it only ever applied to the two Windows builds, "
+                            "so it was an asymmetry against OpenClaw, and no current scenario "
+                            "meets an enemy.")
 
     # Compare
     p_comp = subparsers.add_parser("compare", help="Three-way parity comparison: original, modded and openclaw")
@@ -776,6 +797,11 @@ def main():
     p_comp.add_argument("--skip-control", action="store_true",
                         help="Skip the modded control run. Faster for a tuning loop, but the "
                              "resulting verdict is uncontrolled and is not evidence.")
+    p_comp.add_argument("--ghost", action="store_true",
+                        help="Apply the Proton-side RAM collision bypass and obstacle purge. "
+                             "Off by default: it only ever applied to the two Windows builds, "
+                             "so it was an asymmetry against OpenClaw, and no current scenario "
+                             "meets an enemy.")
 
     # List
     subparsers.add_parser("list", help="List available scenarios")
@@ -787,10 +813,12 @@ def main():
         for name, steps in SCENARIOS.items():
             print(f"  - {name:<15}: {len(steps)} steps")
     elif args.command == "run":
-        analysis, _ = execute_scenario(args.target, args.scenario, level_num=args.level)
+        analysis, _ = execute_scenario(args.target, args.scenario, level_num=args.level,
+                                       ghost=args.ghost)
         print_metrics_table(args.target, args.scenario, analysis)
     elif args.command == "compare":
-        run_compare(args.scenario, level_num=args.level, skip_control=args.skip_control)
+        run_compare(args.scenario, level_num=args.level, skip_control=args.skip_control,
+                    ghost=args.ghost)
 
 if __name__ == "__main__":
     main()

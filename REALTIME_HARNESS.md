@@ -101,15 +101,54 @@ alongside the fix for that walk.
 
 ---
 
-## 3. In-RAM Ghost Mode & Collision Bypass
+## 3. In-RAM Collision Bypass (`--ghost`, OFF by default)
 
-### The Collision Restriction
-God Mode (`MPKFA`) and Invisibility (`MPCASPER`) in the original engine prevent damage and enemy awareness, but Claw is still stopped by solid bounding boxes (enemies, crates, barrels) because `CObjectA::Bump` and `_BlockClaw` restrict forward movement.
+**This is opt-in and off by default.** Pass `--ghost` to `run` or `compare` to
+enable it. It is not used by any current measurement.
 
-### In-Memory Opcode Patching
-Writing `0xC3` (`RET`) to the `_BlockClaw` routine entry points in `/proc/<PID>/mem` allows Claw to move cleanly through any obstacle during benchmarks:
-- **1997 Original `v1.20`**: Entry points at `0x421340`, `0x421630`, and `0x421a70`.
-- **2015 Modded `1.4.5.4`**: Entry points at `0x421160`, `0x421450`, and `0x421890`.
+### Why it is off
+
+It only ever applied to the two Windows builds. OpenClaw's equivalent is the
+`--no-enemies` launch flag, which the harness always passes. So the two sides
+of every comparison were being treated differently — enemies deleted at load
+on one side, enemies present but non-blocking on the other — which is the kind
+of asymmetry the README's methodology section warns about.
+
+It also bought nothing measurable. None of the current scenarios meets an
+enemy. Measured both ways on `compare run`, three-way, control passing in both:
+
+| Tier 2 (px/s) | Original | Modded | OpenClaw | Control | Parity |
+|---|---|---|---|---|---|
+| `--ghost` off | 326.0 | 325.4 | 329.6 | -0.6 | +3.6 |
+| `--ghost` on | 333.1 | 333.1 | 330.0 | +0.0 | -3.1 |
+
+Both PASS, and the difference between them is inside the run-to-run scatter.
+`compare standing-jump` with it off gives control `+0.0 px` on jump height.
+
+Meanwhile it carries two real risks for that nil benefit: it patches opcodes
+without verifying them first (so a binary that ever differs would be silently
+corrupted, TODO item 8), and it runs `purge_obstacles`, which has never found
+the object list and reports `Purged 0` on every run (item 7).
+
+### Correction: no cheat code is ever typed
+
+The harness used to print `Enabling Ghost/Invisibility mode (mpcasper + mpkfa
++ RAM collision bypass)`. It never typed either code — `mpcasper` and `mpkfa`
+appeared only in that message and in a comment, never in the input stream.
+God Mode and Invisibility were never enabled by the harness at all. What
+actually happens is the opcode patching below, and nothing else.
+
+### The collision restriction
+
+Claw is stopped by solid bounding boxes (enemies, crates, barrels) because
+`CObjectA::Bump` and `_BlockClaw` restrict forward movement.
+
+### In-memory opcode patching
+
+Writing `0xC3` (`RET`) to the `_BlockClaw` routine entry points in
+`/proc/<PID>/mem` lets Claw move through any obstacle:
+- **1997 Original `v1.20`**: entry points at `0x421340`, `0x421630`, `0x421a70`.
+- **2015 Modded `1.4.5.4`**: entry points at `0x421160`, `0x421450`, `0x421890`.
 
 ---
 
@@ -117,12 +156,14 @@ Writing `0xC3` (`RET`) to the `_BlockClaw` routine entry points in `/proc/<PID>/
 
 ### 1. Two-Tier Horizontal Movement
 - **Walk Speed (Tier 1)**: `3.57 m/s` = **$268.0\text{ px/s}$**.
-- **Sprint Speed (Tier 2)**: `4.60 m/s` = **$345.0\text{ px/s}$**.
+- **Sprint Speed (Tier 2)**: `4.41 m/s` = **$331.0\text{ px/s}$**. (Was set to
+  `4.60` = $345.0$ px/s citing original telemetry; the telemetry does not
+  support it, and the original measures 323-332 px/s. Reverted.)
 - **Step Delay**: Exactly **$1.500\text{ s}$** of continuous directional movement required to engage sprint tier. Stopping or turning around resets the timer.
 
 ### 2. Vertical Jump Kinematics
 - **Rise Velocity**: `5.60 m/s` = **$420.0\text{ px/s}$** (`MaxJumpSpeed` in `config.xml`).
-- **Fall Gravity Scale**: `3.3` = **$2425.5\text{ px/s}^2$** (`gravityScale` in `Converters.h`), tracking the 1997 engine's measured $2509\text{ px/s}^2$.
+- **Fall Gravity Scale**: `3.3` = **$2425.5\text{ px/s}^2$** (`<ClawGravityScale>` in `config.xml`), tracking the 1997 engine's measured $2509\text{ px/s}^2$.
 - **Max Unconstrained Jump Height**: **$145.0\text{ px}$** (`maxJumpHeight = 145`).
 
 ### 3. Head Sensor & Overhead Ceiling Collisions
@@ -131,7 +172,7 @@ Writing `0xC3` (`RET`) to the `_BlockClaw` routine entry points in `/proc/<PID>/
   1. Added `FixtureType_HeadSensor` to `Interfaces.h` and created a dedicated top sensor fixture on Claw's dynamic Box2D body in `ClawPhysics.cpp`.
   2. Implemented `PhysicsContactListener` callback for `FixtureType_HeadSensor` hitting `FixtureType_Solid` geometry, invoking `PhysicsComponent::OnCeilingHitSolid()`.
   3. `OnCeilingHitSolid()` immediately sets `m_IgnoreJump = true`, zeros upward speed, and drops vertical velocity to `0`, allowing gravity to take over instantly.
-  4. Corrected Claw's bounding box height from `90 px` to `101 px` in `Converters.h` matching the 1997 retail collision geometry.
+  4. Corrected Claw's bounding box height from `90 px` to `101 px` (now `<ClawBodyHeight>` in `config.xml`) matching the 1997 retail collision geometry.
   5. Fixed `rect2.y` coordinate calculation for case-5 double-attribute tiles in `Util.cpp`.
 
 ### 4. Fixed 200 Hz Box2D Timestep Accumulator
