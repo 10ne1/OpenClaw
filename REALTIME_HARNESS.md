@@ -191,12 +191,33 @@ Writing `0xC3` (`RET`) to the `_BlockClaw` routine entry points in
   "balances height ($43.2$ px vs $45.0$ px) and airtime within strict platformer
   tolerance". A hold sweep (`hop-sweep`, section 7.3) shows that single point is
   not a like-for-like comparison: **the original has a 45 px minimum jump
-  height**, flat for every hold from 20 to 65 ms, while OpenClaw's hop rises
-  linearly from zero at $\approx 409\text{ px/s}$ with no floor at all. The
-  60 ms tap sits on the original's flat floor and on the steepest part of
-  OpenClaw's ramp, so agreeing there is a coincidence of the chosen tap length.
-  No value of the clamp can fix it; a minimum jump height is the missing
-  mechanic. The clamp's own model is confirmed sound — see TODO item 6.
+  height**, flat for every hold from 20 to 65 ms, while OpenClaw's hop rose
+  linearly from zero with no floor at all. The 60 ms tap sits on the original's
+  flat floor and on the steepest part of OpenClaw's ramp, so agreeing there was
+  a coincidence of the chosen tap length.
+
+### 5b. Minimum Jump Height (`<MinJumpHeight>`, added 2026-08-16)
+- **Design**: below a floor of $45\text{ px}$ the jump is driven at
+  `maxJumpSpeed` as though the button were still held, and the early-release
+  clamp only takes over at a gate one clamp-coast below the floor. The gate is
+  derived from `earlyJumpReleaseSpeed` and Claw's gravity, so retuning either
+  keeps the apex on the floor.
+- **The clamp could not have done this job.** It can only slow Claw, and only
+  while he is still rising faster than `earlyJumpReleaseSpeed` — after a
+  release, about 19 px of rise. Past that gravity has already brought him under
+  it and the branch is a no-op: a 20 ms tap decays $-420 \to 0\text{ px/s}$ at
+  $2442\text{ px/s}^2$ with the clamp never firing, apex $41.3\text{ px}$.
+- **`m_HeightInAir` cannot measure the ascent** — `ClawPhysics` accumulates it
+  inside `if (CanJump() && !GetIgnoreJump())`, and the release sets
+  `m_IgnoreJump`, so it freezes exactly when this mechanic starts caring.
+  `m_JumpStartY` is anchored on the foot sensor instead, and only while Claw is
+  **not already rising**: the sensor still reports ground for the first frames
+  of a jump, which read the ascent 8 px short and put the floor at 53.3 px.
+- **Parity Result**: flat $45.2\text{ px}$ for every hold from 20 to 65 ms
+  against the original's $45.0$, control passing. `compare standing-jump-short`
+  height parity $-1.9 \to +0.2\text{ px}$. Full jump unchanged at
+  $0.660\text{ s} / 135.5\text{ px}$. Above 125 ms OpenClaw still rises slower
+  than the original ($\approx 420$ vs $\approx 580\text{ px/s}$) — TODO item 15.
 
 ### 6. The sprint timer counts GROUNDED time only (measured 2026-08-15)
 
@@ -322,6 +343,11 @@ jitter costs nothing.
 
 So this scenario measures one arbitrary point on two differently-shaped curves.
 Use `hop-sweep` (section 7.3) instead; it measures the shape.
+
+**Since `<MinJumpHeight>` was added (section 4.5b), height parity here is
++0.2 px** — 45.2 against 45.0, control `+0.0`. The airtime row of that run
+carries no verdict: its **control failed** at +0.035 s, original 0.305 s against
+modded 0.340 s, so the rig does not resolve airtime on a hop this short.
 
 ```text
 Metric               |  Original |    Modded |  OpenClaw |     Control (mod-orig) |       Parity (oc-orig) | CTRL  | PARITY
