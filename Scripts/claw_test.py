@@ -548,11 +548,11 @@ def run_compare(scenario: str, level_num: int = 6):
     # Run openclaw
     oc_analysis, _ = execute_scenario("openclaw", scenario, level_num=level_num)
     
-    print("\n" + "=" * 70)
+    print("\n" + "=" * 80)
     print(f" PARITY VERDICT: {scenario.upper()} (LEVEL {level_num})")
-    print("=" * 70)
-    print(f"{'Metric':<25} | {'Original':<12} | {'OpenClaw':<12} | {'Delta':<10} | {'Status'}")
-    print("-" * 70)
+    print("=" * 80)
+    print(f"{'Metric':<22} | {'Original':<10} | {'OpenClaw':<10} | {'Delta':<12} | {'Delta (%)':<10} | {'Status'}")
+    print("-" * 80)
 
     checks = []
 
@@ -560,19 +560,21 @@ def run_compare(scenario: str, level_num: int = 6):
     o_t1 = orig_analysis.get("tier1_speed_px", 0)
     oc_t1 = oc_analysis.get("tier1_speed_px", 0)
     if o_t1 > 0 and oc_t1 > 0:
-        diff_pct = ((oc_t1 - o_t1) / o_t1) * 100.0
+        diff_val = oc_t1 - o_t1
+        diff_pct = (diff_val / o_t1) * 100.0
         status = "PASS" if abs(diff_pct) <= 3.0 else "FAIL"
         checks.append(status == "PASS")
-        print(f"{'Tier 1 Speed (px/s)':<25} | {o_t1:<12.1f} | {oc_t1:<12.1f} | {diff_pct:>+6.1f}%    | {status}")
+        print(f"{'Tier 1 Speed (px/s)':<22} | {o_t1:<10.1f} | {oc_t1:<10.1f} | {diff_val:>+7.1f} px/s | {diff_pct:>+7.1f}%   | {status}")
 
     # Check Tier 2 Speed
     o_t2 = orig_analysis.get("tier2_speed_px", 0)
     oc_t2 = oc_analysis.get("tier2_speed_px", 0)
     if o_t2 > 0 and oc_t2 > 0:
-        diff_pct = ((oc_t2 - o_t2) / o_t2) * 100.0
+        diff_val = oc_t2 - o_t2
+        diff_pct = (diff_val / o_t2) * 100.0
         status = "PASS" if abs(diff_pct) <= 3.0 else "FAIL"
         checks.append(status == "PASS")
-        print(f"{'Tier 2 Speed (px/s)':<25} | {o_t2:<12.1f} | {oc_t2:<12.1f} | {diff_pct:>+6.1f}%    | {status}")
+        print(f"{'Tier 2 Speed (px/s)':<22} | {o_t2:<10.1f} | {oc_t2:<10.1f} | {diff_val:>+7.1f} px/s | {diff_pct:>+7.1f}%   | {status}")
 
     # Check Jumps
     o_jumps = orig_analysis.get("jumps", [])
@@ -581,18 +583,20 @@ def run_compare(scenario: str, level_num: int = 6):
         o_air = o_jumps[0]["airtime"]
         oc_air = oc_jumps[0]["airtime"]
         diff_air = oc_air - o_air
+        diff_pct = (diff_air / o_air) * 100.0 if o_air > 0 else 0.0
         status = "PASS" if abs(diff_air) <= 0.03 else "FAIL"
         checks.append(status == "PASS")
-        print(f"{'Jump Airtime (s)':<25} | {o_air:<12.3f} | {oc_air:<12.3f} | {diff_air:>+6.3f}s    | {status}")
+        print(f"{'Jump Airtime (s)':<22} | {o_air:<10.3f} | {oc_air:<10.3f} | {diff_air:>+7.3f} s    | {diff_pct:>+7.1f}%   | {status}")
 
         o_h = o_jumps[0]["height"]
         oc_h = oc_jumps[0]["height"]
         diff_h = oc_h - o_h
+        diff_pct = (diff_h / o_h) * 100.0 if o_h > 0 else 0.0
         status = "PASS" if abs(diff_h) <= 5.0 else "FAIL"
         checks.append(status == "PASS")
-        print(f"{'Jump Height (px)':<25} | {o_h:<12.1f} | {oc_h:<12.1f} | {diff_h:>+6.1f}px   | {status}")
+        print(f"{'Jump Height (px)':<22} | {o_h:<10.1f} | {oc_h:<10.1f} | {diff_h:>+7.1f} px   | {diff_pct:>+7.1f}%   | {status}")
 
-    print("=" * 70)
+    print("=" * 80)
     all_passed = all(checks) if checks else False
     if all_passed:
         print(">>> RESULT: ALL PARITY CHECKS PASSED <<<\n")
