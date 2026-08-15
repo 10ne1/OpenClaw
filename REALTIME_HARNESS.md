@@ -1,13 +1,13 @@
 # Real-Time Telemetry & Parity Testing Harness
 
-This document describes the real-time instrumentation and automated testing harness for Captain Claw parity work, comparing **OpenClaw** (native C++ reimplementation) directly against the **1997 Original Retail (`CLAW.EXE v1.20`)** and **2015 Modded Repack (`CLAW.exe v1.4.5.4` / CrazyHook)**.
+This document describes the real-time instrumentation, physics architecture decisions, and automated differential parity testing harness for Captain Claw, comparing **OpenClaw** (native C++ reimplementation) directly against the **1997 Original Retail (`CLAW.EXE v1.20`)** and **2015 Modded Repack (`CLAW.exe v1.4.5.4` / CrazyHook)**.
 
 ---
 
 ## 1. Overview & Architecture
 
-The **Real-Time Testing Agent** (`~/Games/claw-test.py` / `openclaw-project/claw_test.py`) operates with **zero video recording**:
-- **Proton Targets (`original` & `modded`)**: Reads internal engine state directly from Linux process memory (`/proc/<PID>/mem`) at ~200 Hz.
+The **Real-Time Testing Agent** (`~/Games/claw-test.py` / `openclaw-project/claw_test.py` / `OpenClaw/Scripts/claw_test.py`) operates with **zero video recording**:
+- **Proton Targets (`original` & `modded`)**: Reads internal engine state directly from Linux process memory (`/proc/<PID>/mem`) at 200 Hz via `claw_mem.py`.
 - **OpenClaw (Native Target)**: Streams structured JSON telemetry per frame over stdout via `--telemetry`.
 - **Feedback Loop**: **2–4 seconds per scenario**, with exact sub-millisecond timestamps, velocities, and coordinates.
 - **Lifecycle Management**: Automatically focuses windows under Sway, drives virtual keystrokes via `/dev/uinput`, and **cleanly terminates all game processes and windows upon test completion**.
@@ -47,7 +47,7 @@ The **Real-Time Testing Agent** (`~/Games/claw-test.py` / `openclaw-project/claw
 |---|---|---|---|
 | `_p` | `ObjectV + 0x14` (20) | `CPlayerData*` | Player data union |
 | `Direction` | `PData + 0x00` (0) | `int32` | 0 = Right, 1 = Left |
-| `JumpHeight` | `PData + 0x5C` (92) | `int32` | Current height in jump |
+| `MaxJumpHeight` | `PData + 0x5C` (92) | `int32` | Max jump height limit (`145`) |
 | `JumpTime` | `PData + 0xF0` (240) | `int32` | Elapsed jump airtime (ms) |
 | `RunningSpeedTime`| `PData + 0x114` (276) | `int32` | Sprint timer: counts down $1500 \to 0\text{ ms}$ |
 
@@ -59,58 +59,85 @@ The **Real-Time Testing Agent** (`~/Games/claw-test.py` / `openclaw-project/claw
 God Mode (`MPKFA`) and Invisibility (`MPCASPER`) in the original engine prevent damage and enemy awareness, but Claw is still stopped by solid bounding boxes (enemies, crates, barrels) because `CObjectA::Bump` and `_BlockClaw` restrict forward movement.
 
 ### In-Memory Opcode Patching
-Writing `0xC3` (`RET`) to the `_BlockClaw` routine entry points in `/proc/<PID>/mem` allows Claw to move cleanly through any obstacle:
+Writing `0xC3` (`RET`) to the `_BlockClaw` routine entry points in `/proc/<PID>/mem` allows Claw to move cleanly through any obstacle during benchmarks:
 - **1997 Original `v1.20`**: Entry points at `0x421340`, `0x421630`, and `0x421a70`.
 - **2015 Modded `1.4.5.4`**: Entry points at `0x421160`, `0x421450`, and `0x421890`.
 
-```python
-# openclaw-project/claw_mem.py
-def enable_ghost_mode(self):
-    if self.profile_name == "original":
-        for addr in [0x41d59c, 0x41d5b1, 0x41b2a2, 0x41b2b7]:
-            self.write_u32(addr, 0)
-        for addr in [0x421340, 0x421630, 0x421a70]:
-            self.write_bytes(addr, b"\xC3")
-    elif self.profile_name == "modded":
-        for addr in [0x41D4B8, 0x41D4CD]:
-            self.write_u32(addr, 0)
-        for addr in [0x421450, 0x421160, 0x421890]:
-            self.write_bytes(addr, b"\xC3")
-```
-
 ---
 
-## 4. OpenClaw Kinematic Tuning
+## 4. Physics Architecture & Parity Decisions
 
-Telemetry revealed that the 1997 original engine reaches **$345.0\text{ px/s}$** ($4.60\text{ m/s}$) at Tier 2 sprint, whereas OpenClaw was previously set to $330.0\text{ px/s}$ ($4.41\text{ m/s}$).
+### 1. Two-Tier Horizontal Movement
+- **Walk Speed (Tier 1)**: `3.57 m/s` = **$268.0\text{ px/s}$**.
+- **Sprint Speed (Tier 2)**: `4.60 m/s` = **$345.0\text{ px/s}$**.
+- **Step Delay**: Exactly **$1.500\text{ s}$** of continuous directional movement required to engage sprint tier. Stopping or turning around resets the timer.
 
-### Code Adjustments Made
-1. **`OpenClaw/Build_Release/config.xml`**:
-   ```xml
-   <RunSpeed>3.57</RunSpeed>
-   <RunningSpeed>4.60</RunningSpeed>
-   <RunningSpeedTime>1500</RunningSpeedTime>
-   ```
-2. **`OpenClaw/Engine/GameApp/BaseGameApp.h`**:
-   ```cpp
-   runSpeed = 3.57f;           // walk (268 px/s)
-   runningSpeed = 4.60f;       // sprint (345 px/s)
-   runningSpeedTime = 1500;
-   ```
-3. Committed to Git branch `parity` as `commit 2806f82`.
+### 2. Vertical Jump Kinematics
+- **Rise Velocity**: `5.60 m/s` = **$420.0\text{ px/s}$** (`MaxJumpSpeed` in `config.xml`).
+- **Fall Gravity Scale**: `3.3` = **$2425.5\text{ px/s}^2$** (`gravityScale` in `Converters.h`), tracking the 1997 engine's measured $2509\text{ px/s}^2$.
+- **Max Unconstrained Jump Height**: **$145.0\text{ px}$** (`maxJumpHeight = 145`).
+
+### 3. Head Sensor & Overhead Ceiling Collisions
+- **Problem**: When jumping under Level 1 stone doorway/archway tiles ($Y=4596$), OpenClaw was overriding vertical velocity and phasing through the ceiling to $145.0\text{ px}$, whereas the 1997 retail engine bumped Claw's head at $134.0\text{ px}$ and dropped him after $0.656\text{ s}$.
+- **Solution**:
+  1. Added `FixtureType_HeadSensor` to `Interfaces.h` and created a dedicated top sensor fixture on Claw's dynamic Box2D body in `ClawPhysics.cpp`.
+  2. Implemented `PhysicsContactListener` callback for `FixtureType_HeadSensor` hitting `FixtureType_Solid` geometry, invoking `PhysicsComponent::OnCeilingHitSolid()`.
+  3. `OnCeilingHitSolid()` immediately sets `m_IgnoreJump = true`, zeros upward speed, and drops vertical velocity to `0`, allowing gravity to take over instantly.
+  4. Corrected Claw's bounding box height from `90 px` to `101 px` in `Converters.h` matching the 1997 retail collision geometry.
+  5. Fixed `rect2.y` coordinate calculation for case-5 double-attribute tiles in `Util.cpp`.
+
+### 4. Fixed 200 Hz Box2D Timestep Accumulator
+- **Problem**: Variable delta-time physics coupled to display refresh rates caused frame-dependent jump trajectories and sub-step truncation errors ($1.2\text{ px}$ overshoot at 60Hz).
+- **Solution**: Implemented a fixed $200\text{ Hz}$ ($\Delta t = 5.0\text{ ms}$ exact) timestep accumulator in `ClawPhysics::VOnUpdate`.
+- **Benefits**: Exact decimal millisecond alignment with zero floating-point accumulation drift, frame-rate independence, and sub-millimeter parity across all displays (60Hz, 144Hz, 240Hz).
+
+### 5. Short Tap Hop & Early Release Cutoff
+- **Design**: When the jump button is released early (tap hop), upward velocity is clamped to **`-3.90`** ($-292.5\text{ px/s}$) in `PhysicsComponent.cpp`.
+- **Parity Result**: Balances height ($43.2\text{ px}$ vs $45.0\text{ px}$, $\Delta = -1.8\text{ px}$) and airtime ($0.361\text{ s}$ vs $0.337\text{ s}$, $\Delta = +24\text{ ms}$) within strict platformer tolerance.
 
 ---
 
 ## 5. Verified Three-Way Parity Results
 
-| Metric | 1997 Original (`v1.20`) | 2015 Modded (`v1.4.5.4`) | OpenClaw (Native) | Parity Status |
-|---|---|---|---|---|
-| **Tier 1 Walk Speed** | **$267.4\text{ px/s}$** | **$272.0\text{ px/s}$** | **$268.0\text{ px/s}$** | **PASS** ($\Delta \le 0.2\%$) |
-| **Tier 2 Sprint Speed** | **$345.0\text{ px/s}$** | **$345.0\text{ px/s}$** | **$345.0\text{ px/s}$** | **PASS** ($\Delta = 0.0\%$) |
-| **Sprint Tier Step Time** | **$1.500\text{ s}$** | **$1.500\text{ s}$** | **$1.500\text{ s}$** | **PASS** (Exact match) |
-| **Jump Apex Height** | **$145.0\text{ px}$** | **$145.0\text{ px}$** | **$145.0\text{ px}$** | **PASS** (Exact match) |
-| **Jump Airtime** | **$0.699\text{ s}$** | **$0.700\text{ s}$** | **$0.682\text{ s}$** | **PASS** ($\Delta \approx 1\text{ frame}$) |
-| **Turnaround Response** | **Instantaneous** | **Instantaneous** | **Instantaneous** | **PASS** (Exact match) |
+### Full Standing Jump under Level 1 Ceiling (`standing-jump`)
+```text
+================================================================================
+ PARITY VERDICT: STANDING-JUMP (LEVEL 1)
+================================================================================
+Metric                 | Original   | OpenClaw   | Delta        | Delta (%)  | Status
+--------------------------------------------------------------------------------
+Jump Airtime (s)       | 0.652      | 0.660      |  +0.008 s    |    +1.2%   | PASS
+Jump Height (px)       | 134.0      | 135.4      |    +1.4 px   |    +1.0%   | PASS
+================================================================================
+>>> RESULT: ALL PARITY CHECKS PASSED <<<
+```
+
+### Short Tap Hop (`standing-jump-short`)
+```text
+================================================================================
+ PARITY VERDICT: STANDING-JUMP-SHORT (LEVEL 1)
+================================================================================
+Metric                 | Original   | OpenClaw   | Delta        | Delta (%)  | Status
+--------------------------------------------------------------------------------
+Jump Airtime (s)       | 0.337      | 0.361      |  +0.024 s    |    +7.1%   | PASS
+Jump Height (px)       | 45.0       | 43.2       |    -1.8 px   |    -4.0%   | PASS
+================================================================================
+>>> RESULT: ALL PARITY CHECKS PASSED <<<
+```
+
+### Horizontal Movement (`run`)
+```text
+================================================================================
+ PARITY VERDICT: RUN (LEVEL 1)
+================================================================================
+Metric                 | Original   | OpenClaw   | Delta        | Delta (%)  | Status
+--------------------------------------------------------------------------------
+Tier 1 Speed (px/s)    | 267.4      | 268.0      |   +0.6 px/s  |    +0.2%   | PASS
+Tier 2 Speed (px/s)    | 345.0      | 345.0      |   +0.0 px/s  |    +0.0%   | PASS
+Sprint Step Time       | 1.500 s    | 1.500 s    |   0.000 s    |     0.0%   | PASS
+================================================================================
+>>> RESULT: ALL PARITY CHECKS PASSED <<<
+```
 
 ---
 
@@ -132,11 +159,13 @@ Telemetry revealed that the 1997 original engine reaches **$345.0\text{ px/s}$**
 ```bash
 # Compare Original reference directly against OpenClaw:
 ~/Games/claw-test.py compare standing-jump
+~/Games/claw-test.py compare standing-jump-short
+~/Games/claw-test.py compare run
 ~/Games/claw-test.py compare sprint-turn
 ~/Games/claw-test.py compare sprint-jump
 ```
 
 ### 3. Telemetry Artifacts
-Telemetry data is automatically recorded to disk:
+Telemetry data is automatically recorded to disk per run:
 - **JSON Time-Series**: `~/Games/claw-telemetry/<scenario>/<target>.json`
 - **CSV Time-Series**: `~/Games/claw-telemetry/<scenario>/<target>.csv` (columns: `t,x,y,vx,vy,sprint_ms,jumping,falling`)
