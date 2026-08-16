@@ -443,14 +443,40 @@ def analyze_telemetry(samples: List[TelemetrySample], min_jump_height: float = 1
 
     for i in range(1, len(samples)):
         s = samples[i]
-        prev_s = samples[i-1]
 
         if not in_jump:
             if s.y >= ground_y - 2.0 and abs(s.vy) < 20.0:
                 ground_y = s.y
-            if s.y < ground_y - 4.0 or s.jumping:
+            # Take off on the first sample that has actually LEFT the ground,
+            # and time the jump from that sample.
+            #
+            # This used to detect at `ground_y - 4.0` and then anchor on the
+            # sample BEFORE the detecting one. Both parts were wrong, by
+            # different amounts on the two sides of the comparison:
+            #
+            #  - The 4.0 px threshold is larger than OpenClaw's first airborne
+            #    frame. At ~143 Hz it clears 3.6 px in that frame, so detection
+            #    slipped to the second one; the original covers 7 px in its
+            #    first 60 Hz frame and detected immediately.
+            #  - The previous-sample anchor then walked back one sample, which
+            #    is a 4-5 ms poll on the Proton side but a whole ~7 ms frame on
+            #    OpenClaw's.
+            #
+            # So on OpenClaw the two errors cancelled and on Proton they did
+            # not, leaving every Proton airtime 4-5 ms long -- by luck, not by
+            # design, since either error could stop compensating on a trace
+            # whose first frame happens to fall the other side of 4 px.
+            #
+            # GROUND_EPS_PX is the same "is he on the ground" test the landing
+            # uses, so both ends of the flight are now found the same way and
+            # neither side carries a systematic offset: the true take-off lies
+            # within one sample interval before its detection and the true
+            # landing within one before its own, so on Proton the two poll
+            # delays cancel in expectation, while OpenClaw's samples ARE its
+            # frames and are exact.
+            if s.y < ground_y - GROUND_EPS_PX or s.jumping:
                 in_jump = True
-                jump_start_t = prev_s.t
+                jump_start_t = s.t
                 jump_start_y = ground_y
                 jump_min_y = s.y
         else:
