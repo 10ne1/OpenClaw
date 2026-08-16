@@ -62,6 +62,65 @@ endif(Android)
 
 add_subdirectory(OpenClaw)
 
+# ASSETS.ZIP is built from Build_Release/ASSETS, not committed
+#
+# The archive is a pure derived artifact -- a zip of Build_Release/ASSETS,
+# which is itself tracked -- so committing it stored the same content twice.
+# It was also tracked while listed in .gitignore, which does nothing for a file
+# already in the index, and being a compressed blob it could not be delta'd:
+# 116 revisions of it cost 26.1 MB of history for content the repository
+# already had. Worse, regenerating it changed every byte while changing no
+# content, because each of the 216 entries carries its own timestamp.
+#
+# Nothing used to build it. CMake only ever referenced it, and then only for
+# the Emscripten target's --preload-file; the sole thing that created it was
+# build_and_run.sh, which does not work (it calls bare `cmake ..` without
+# -DCMAKE_POLICY_VERSION_MINIMUM=3.5). So it had to be committed for a clone to
+# run at all. This target is what makes untracking it safe.
+#
+# -X drops uid/gid and extra timestamp fields and -FS syncs against the
+# directory rather than rewriting from scratch, so an unchanged ASSETS gives a
+# byte-identical archive instead of a fresh 477 KB of churn.
+set(ASSETS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/Build_Release/ASSETS")
+set(ASSETS_ZIP "${CMAKE_CURRENT_SOURCE_DIR}/Build_Release/ASSETS.ZIP")
+
+find_program(ZIP_EXECUTABLE zip)
+if (NOT ZIP_EXECUTABLE)
+    if (EXISTS "${ASSETS_ZIP}")
+        message(WARNING
+            "`zip` not found, so ASSETS.ZIP cannot be rebuilt. An existing one is "
+            "present and will be used as it is -- but it will NOT pick up any "
+            "change made under Build_Release/ASSETS.")
+    else()
+        message(FATAL_ERROR
+            "`zip` not found and Build_Release/ASSETS.ZIP does not exist. The game "
+            "loads it at runtime (config.xml <CustomArchive>), so it must be built. "
+            "Install zip (Gentoo: app-arch/zip) and re-run cmake.")
+    endif()
+else()
+    # CONFIGURE_DEPENDS re-globs at build time, so a newly added asset is picked
+    # up without re-running cmake. It needs 3.12; this project declares 3.2, so
+    # fall back to a configure-time glob on older CMake.
+    if (CMAKE_VERSION VERSION_GREATER_EQUAL 3.12)
+        file(GLOB_RECURSE ASSETS_FILES CONFIGURE_DEPENDS "${ASSETS_DIR}/*")
+    else()
+        file(GLOB_RECURSE ASSETS_FILES "${ASSETS_DIR}/*")
+    endif()
+
+    add_custom_command(
+        OUTPUT "${ASSETS_ZIP}"
+        COMMAND "${ZIP_EXECUTABLE}" -q -r -X -FS "${ASSETS_ZIP}" .
+        WORKING_DIRECTORY "${ASSETS_DIR}"
+        DEPENDS ${ASSETS_FILES}
+        COMMENT "Packing Build_Release/ASSETS -> ASSETS.ZIP"
+        VERBATIM)
+
+    add_custom_target(assets_zip DEPENDS "${ASSETS_ZIP}")
+    # The Emscripten link line preloads the archive, so it has to exist before
+    # openclaw is linked, not merely before it is run.
+    add_dependencies(openclaw assets_zip)
+endif()
+
 # Linker settings
 list(APPEND TARGET_LIBS
     libwap
