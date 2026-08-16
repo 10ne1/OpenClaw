@@ -202,6 +202,11 @@ private:
     // proportional cut has already been spent. Both reset on the ground.
     uint32 m_JumpHoldMs;
     bool m_JumpWasCut;
+    // Whether the minimum-jump-height floor drove the last frame, i.e. the
+    // button was already up and the jump was only still climbing to reach
+    // minJumpHeight. Its cut is aimed AT the floor rather than taken
+    // proportionally -- see the cut branch in VOnUpdate. Resets on the ground.
+    bool m_JumpFloorDriven;
 
     // Upward speed the jump is driven at right now: jumpStartSpeed plus
     // jumpHoldAcceleration for as long as it has been held, capped at

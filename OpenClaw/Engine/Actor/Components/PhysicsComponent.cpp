@@ -41,6 +41,7 @@ PhysicsComponent::PhysicsComponent() :
     m_JumpStartY(0.0),
     m_JumpHoldMs(0),
     m_JumpWasCut(false),
+    m_JumpFloorDriven(false),
     m_pControllableComponent(nullptr),
     m_pPhysics(nullptr),
     m_pTopLadderContact(NULL),
@@ -327,6 +328,7 @@ void PhysicsComponent::VUpdate(uint32 msDiff)
         m_JumpStartY = m_pOwner->GetPositionComponent()->GetY();
         m_JumpHoldMs = 0;
         m_JumpWasCut = false;
+        m_JumpFloorDriven = false;
     }
 
     /*LOG("Jumping: " + ToStr((m_IsJumping)) + ", Falling: " + ToStr(m_IsFalling) + ", JumpHeight: " + ToStr(m_HeightInAir) + ", NumFootContacts: " + ToStr(m_NumFootContacts));
@@ -745,6 +747,7 @@ set_velocity:
                  !m_JumpWasCut && belowMinJumpHeight && jumpAscent < m_MaxJumpHeight)
         {
             m_JumpHoldMs += msDiff;
+            m_JumpFloorDriven = true;
             SetVelocity(Point(velocity.x, -1.0 * jumpDriveSpeed));
         }
         // Button released above the floor: keep a FRACTION of what Claw is
@@ -756,8 +759,39 @@ set_velocity:
                  !m_JumpWasCut)
         {
             m_JumpWasCut = true;
-            SetVelocity(Point(velocity.x,
-                velocity.y * fabs(g_pApp->GetGlobalOptions()->earlyJumpReleaseFactor)));
+            double cutSpeed =
+                fabs(velocity.y) * fabs(g_pApp->GetGlobalOptions()->earlyJumpReleaseFactor);
+
+            // A jump the floor was still driving is cut AT the floor, not
+            // proportionally.
+            //
+            // The floor branch above re-tests once per frame, and Claw climbs
+            // ~3 px in a frame, so the frame on which `apexIfCutNow` finally
+            // reaches minJumpHeight has usually passed it -- and the
+            // proportional cut then keeps whatever excess that frame added.
+            // Measured, the apex came out 45.6-45.8 px against the original's
+            // exact 45.0, and raising ClawGravityScale to 3.55 widened it to
+            // 46.9: a stiffer gravity shortens the coast term of apexIfCutNow,
+            // so more of the predicate comes from the ascent, which is the part
+            // that advances a whole frame at a time.
+            //
+            // Aiming the cut at the floor removes the frame from the answer:
+            // solve the same equation the floor branch tests, for the speed
+            // whose coast lands exactly on minJumpHeight. It can only ever slow
+            // Claw further -- min() against the proportional cut -- so a jump
+            // that was never floor-driven, and any cut already below the floor,
+            // is untouched.
+            if (m_JumpFloorDriven && clawGravity > 0.0)
+            {
+                const double climbLeft =
+                    g_pApp->GetGlobalOptions()->minJumpHeight - jumpAscent;
+                const double toFloor = climbLeft > 0.0
+                    ? sqrt(2.0 * clawGravity * (climbLeft / METERS_TO_PIXELS))
+                    : 0.0;
+                cutSpeed = std::min(cutSpeed, toFloor);
+            }
+
+            SetVelocity(Point(velocity.x, -1.0 * cutSpeed));
         }
         velocity = GetVelocity();
 
