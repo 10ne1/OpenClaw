@@ -79,6 +79,19 @@ bool BaseGameApp::Initialize(int argc, char** argv)
         {
             m_DebugOptions.noEnemies = true;
         }
+        else if (arg == "--start-pos" && i + 1 < argc)
+        {
+            // "X,Y" in world pixels, the same frame the Proton side's
+            // ObjectA X/Y uses, so one coordinate serves all three builds.
+            std::string spec = argv[++i];
+            size_t comma = spec.find(',');
+            if (comma != std::string::npos)
+            {
+                m_DebugOptions.startPosX = std::atof(spec.substr(0, comma).c_str());
+                m_DebugOptions.startPosY = std::atof(spec.substr(comma + 1).c_str());
+                m_DebugOptions.bHasStartPos = true;
+            }
+        }
     }
 
     RegisterEngineEvents();
@@ -259,6 +272,30 @@ void BaseGameApp::StepLoop() {
                 //PROFILE_CPU("ONLY GAME UPDATE");
                 IEventMgr::Get()->VUpdate(20); // Allow event queue to process for up to 20 ms
                 m_pGame->VOnUpdate(elapsedTime);
+            }
+
+            // --start-pos: move Claw once, on the first frame he exists.
+            //
+            // EventData_Teleport_Actor is the existing path and does all three
+            // halves of the job -- ClawGameLogic::TeleportActorDelegate sets
+            // the Box2D transform, sets the PositionComponent, and fires
+            // EventData_Move_Actor so the camera follows. Doing any of those by
+            // hand would leave one of the others behind.
+            //
+            // The flag is cleared rather than tracked separately, so this is a
+            // one-shot: Claw is placed and then behaves normally, including
+            // falling to whatever ground is under the destination.
+            if (m_DebugOptions.bHasStartPos)
+            {
+                StrongActorPtr pClaw = m_pGame->GetClawActor();
+                if (pClaw)
+                {
+                    IEventMgr::Get()->VTriggerEvent(IEventDataPtr(
+                        new EventData_Teleport_Actor(
+                            pClaw->GetGUID(),
+                            Point(m_DebugOptions.startPosX, m_DebugOptions.startPosY))));
+                    m_DebugOptions.bHasStartPos = false;
+                }
             }
 
             // Render game

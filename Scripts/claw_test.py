@@ -172,6 +172,21 @@ SCENARIOS = {
         (0.5, "wait", None),
     ],
     "hop-sweep": build_hop_sweep(),
+    # The clearing variants. Same steps as the scenarios above -- the only
+    # difference is the SCENARIO_START_POS entry that puts Claw somewhere with
+    # the headroom for an unclipped jump.
+    "standing-jump-clearing": [
+        (0.5, "wait", None),
+        (0.0, "down", "jump"),
+        (0.5, "wait", None),
+        (0.0, "up", "jump"),
+        (1.2, "wait", None),
+        (0.0, "down", "jump"),
+        (0.5, "wait", None),
+        (0.0, "up", "jump"),
+        (1.2, "wait", None),
+    ],
+    "hop-sweep-clearing": build_hop_sweep(),
     "sprint-pause": [
         (0.5, "wait", None),
         (0.0, "down", "right"),
@@ -183,6 +198,31 @@ SCENARIOS = {
         (0.0, "up", "right"),
         (0.5, "wait", None),
     ],
+}
+
+# Where a scenario starts, in world pixels, when that is not Level 1's spawn.
+#
+# All three builds share one coordinate frame, so a single pair drives all of
+# them: Level 1 spawns Claw at (689, 4730) on the original and (689, 4729.8) on
+# OpenClaw, and teleporting both to (1089, 4730) settles them at 4794 and
+# 4794.1 respectively. The Windows builds are moved by writing ObjectA's X/Y
+# (claw_mem.teleport), OpenClaw by its --start-pos flag, which fires the
+# existing EventData_Teleport_Actor.
+#
+# Why this exists: Level 1's start clearing has an archway that caps a full
+# jump at 134 px, against the 145 the engine's own schedule reaches
+# (REALTIME_HARNESS.md section 4.8). Every jump measurement so far was taken
+# under it, so none of them saw an unclipped jump.
+#
+# VERIFY A DESTINATION BEFORE TRUSTING IT. A full jump there should give
+# JumpPeakY == the actual apex == 145. If the actual apex comes in lower, that
+# spot has a ceiling too -- teleporting 400 px right of spawn, for instance,
+# gives 100 px, which is worse than where we started.
+CLEARING_POS = (1752, 4794)
+
+SCENARIO_START_POS = {
+    "standing-jump-clearing": CLEARING_POS,
+    "hop-sweep-clearing": CLEARING_POS,
 }
 
 class TelemetrySample:
@@ -648,10 +688,15 @@ def execute_scenario(target: str, scenario_name: str, level_num: int = 2,
 
     print(f"[{target}] Preparing execution for scenario '{scenario_name}' on Level {level_num}...")
 
+    start_pos = SCENARIO_START_POS.get(scenario_name)
+
     if target == "openclaw":
         # Launch OpenClaw with --telemetry --skip-menu --no-enemies --level <level_num>
+        argv = [OPENCLAW_BIN, "--telemetry", "--skip-menu", "--no-enemies", "--level", str(level_num)]
+        if start_pos:
+            argv.extend(["--start-pos", f"{start_pos[0]},{start_pos[1]}"])
         proc = subprocess.Popen(
-            [OPENCLAW_BIN, "--telemetry", "--skip-menu", "--no-enemies", "--level", str(level_num)],
+            argv,
             cwd=os.path.join(OPENCLAW_DIR, "Build_Release"),
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -730,8 +775,18 @@ def execute_scenario(target: str, scenario_name: str, level_num: int = 2,
             purged = reader.purge_obstacles()
             print(f"[{target}] Purged {purged} obstacle/enemy objects from active level in RAM.")
 
+    # Place Claw, if this scenario runs somewhere other than the level spawn.
+    # OpenClaw took its --start-pos at launch; the Windows builds are moved
+    # here, once the level has loaded and Claw exists to be moved.
+    if start_pos and target in ("original", "modded"):
+        print(f"[{target}] Teleporting to {start_pos}...")
+        if not reader.teleport(start_pos[0], start_pos[1]):
+            raise RuntimeError(f"Could not teleport {target} to {start_pos}")
+
     focus_game_window(target)
-    time.sleep(1.0)
+    # A teleported Claw usually has a drop and a landing to get through before
+    # he is standing still, so give him longer than the usual settle.
+    time.sleep(2.5 if start_pos else 1.0)
     samples.clear()
 
     # Execute scenario steps
@@ -1005,7 +1060,7 @@ def run_compare(scenario: str, level_num: int = 1, skip_control: bool = False,
         print(">>> RESULT: PARITY REGRESSION DETECTED <<<\n")
 
 def run_hop_sweep(targets: List[str], level_num: int = 1, passes: int = 1,
-                  holds_ms: List[int] = None):
+                  holds_ms: List[int] = None, scenario: str = "hop-sweep"):
     """Hop height as a function of how long the jump button is held.
 
     Answers TODO item 6. OpenClaw's short hop varies run to run (39-43 px on a
@@ -1031,7 +1086,7 @@ def run_hop_sweep(targets: List[str], level_num: int = 1, passes: int = 1,
         if i > 0:
             time.sleep(1.0)
         try:
-            analysis, _ = execute_scenario(target, "hop-sweep", level_num=level_num,
+            analysis, _ = execute_scenario(target, scenario, level_num=level_num,
                                            steps=steps, min_jump_height=4.0)
         except Exception as ex:
             print(f"[{target}] RUN FAILED: {ex}")
@@ -1218,6 +1273,11 @@ def main():
                             "Two or more are needed to see run-to-run scatter.")
     p_hop.add_argument("--holds", type=str, default=None,
                        help="Comma-separated hold durations in ms, overriding the default ladder.")
+    p_hop.add_argument("--clearing", action="store_true",
+                       help="Run in the open clearing at (1752, 4794) instead of at the "
+                            "level spawn, where an archway caps a full jump at 134 px "
+                            "against the 145 the engine schedules. Needed for any rung "
+                            "of the ladder that would reach past 134.")
 
     # Pose sweep
     p_pose = subparsers.add_parser(
@@ -1251,7 +1311,8 @@ def main():
     elif args.command == "hop-sweep":
         holds = [int(h) for h in args.holds.split(",")] if args.holds else None
         run_hop_sweep(args.targets or ["original", "modded", "openclaw"],
-                      level_num=args.level, passes=args.passes, holds_ms=holds)
+                      level_num=args.level, passes=args.passes, holds_ms=holds,
+                      scenario="hop-sweep-clearing" if args.clearing else "hop-sweep")
     elif args.command == "pose-sweep":
         holds = [int(h) for h in args.holds.split(",")] if args.holds else None
         run_pose_sweep(args.targets or ["original", "modded", "openclaw"],

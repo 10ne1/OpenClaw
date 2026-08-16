@@ -114,6 +114,7 @@ class ClawProcessReader:
         self.profile = ENGINE_PROFILES[profile_name]
         self.profile_name = profile_name
         self.mem_file = None
+        self.pos_file = None
         self._open_mem()
 
     def _open_mem(self):
@@ -122,10 +123,57 @@ class ClawProcessReader:
         except PermissionError as e:
             raise PermissionError(f"Cannot open /proc/{self.pid}/mem. Ensure ptrace permissions allow reading.") from e
 
+    def _open_pos_writer(self):
+        """A SECOND handle, writable, opened lazily and used only by teleport().
+
+        `mem_file` stays read-only on purpose. Making it writable would also
+        make `enable_ghost_mode`'s opcode patching land for the first time, and
+        that patching writes 0xC3 to six hardcoded addresses without checking
+        what is there first -- TODO item 8, which is open precisely because
+        those writes are unsafe. A position write shares none of that risk and
+        should not inherit it, so it gets its own handle. Section 4.7's
+        FallHeight experiments used the same arrangement.
+        """
+        if self.pos_file is None:
+            self.pos_file = open(f"/proc/{self.pid}/mem", "r+b", buffering=0)
+        return self.pos_file
+
+    def teleport(self, x: Optional[int] = None, y: Optional[int] = None) -> bool:
+        """Moves Claw to (x, y) in world pixels. Either may be None to keep it.
+
+        Writes ObjectA's X/Y, which is the position both builds actually draw
+        and collide from -- a 200 Hz dump of ObjectA through a jump shows no
+        second coordinate pair tracking it, so there is nothing else to keep in
+        step. The engine re-derives ground contact by itself: teleported 400 px
+        right on the original, Claw fell the 64 px to the ledge below, settled,
+        and jumped normally.
+
+        Verify the destination rather than trusting it. A jump there should
+        give JumpPeakY == the actual apex; if the actual apex comes in lower,
+        something is still clipping it.
+        """
+        claw_ptr = self.read_u32(self.profile["claw_ptr_addr"])
+        if not claw_ptr:
+            return False
+        try:
+            f = self._open_pos_writer()
+            if x is not None:
+                f.seek(claw_ptr + self.profile["off_x"])
+                f.write(struct.pack("<i", int(x)))
+            if y is not None:
+                f.seek(claw_ptr + self.profile["off_y"])
+                f.write(struct.pack("<i", int(y)))
+            return True
+        except Exception:
+            return False
+
     def close(self):
         if self.mem_file:
             self.mem_file.close()
             self.mem_file = None
+        if self.pos_file:
+            self.pos_file.close()
+            self.pos_file = None
 
     def __enter__(self):
         return self

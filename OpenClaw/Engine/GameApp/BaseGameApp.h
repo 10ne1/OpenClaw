@@ -276,6 +276,16 @@ struct DebugOptions
         skipMenuToLevel = 9;
         telemetryMode = false;
         noEnemies = false;
+        // --start-pos X,Y. Level 1's start clearing has an archway that caps a
+        // full jump at 134 px against the 145 the engine schedules, so any
+        // measurement of an UNCLIPPED jump has to be taken somewhere else. The
+        // two Windows builds are moved by writing ObjectA's X/Y
+        // (claw_mem.teleport); this is the same thing for OpenClaw, so one
+        // coordinate drives all three -- their world pixel frames coincide,
+        // Level 1 starting Claw at (689, 4730) on the original and
+        // (689, 4729.8) here.
+        startPosX = startPosY = 0.0;
+        bHasStartPos = false;
     }
 
     int cpuDelayMs;
@@ -285,6 +295,9 @@ struct DebugOptions
     bool bSkipBossFightIntro;
     bool telemetryMode;
     bool noEnemies;
+    double startPosX;
+    double startPosY;
+    bool bHasStartPos;
 };
 
 struct LevelMetadata

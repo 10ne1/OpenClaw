@@ -555,6 +555,82 @@ One caveat from the raw traces: the 200 Hz reader occasionally catches
 five). Take the schedule from the frame-collapsed trace (`ms_count` changes),
 not from raw samples.
 
+### 9. The clearing scenarios, and why every earlier jump number is the ceiling
+
+**Level 1's spawn has an archway over it.** A full jump there tops out at
+134 px while the engine's own schedule (section 4.8) reaches 145, so every jump
+measurement in this document taken at the spawn is measuring the archway, not
+the jump. `standing-jump-clearing` and `hop-sweep-clearing` are the same
+scenarios run from **(1752, 4794)**, which has the headroom.
+
+```bash
+~/Games/claw-test.py compare standing-jump-clearing
+~/Games/claw-test.py hop-sweep --clearing
+```
+
+Claw is placed there before the scenario's inputs start: the Windows builds by
+writing `ObjectA`'s X/Y (`claw_mem.teleport`), OpenClaw by its `--start-pos X,Y`
+flag, which fires the existing `EventData_Teleport_Actor` so the Box2D
+transform, the `PositionComponent` and the camera all move together. **One
+coordinate serves all three** -- their world pixel frames coincide, verified at
+two independent points: Level 1 spawns Claw at (689, 4730) on the original and
+(689, 4729.8) on OpenClaw, and teleporting both to (1089, 4730) settles them at
+4794 and 4794.1.
+
+`claw_mem.teleport` uses its **own** `"r+b"` handle and leaves `mem_file`
+read-only. Making the reader writable would also make `enable_ghost_mode`'s
+unverified opcode patching land for the first time (section 3, TODO item 8); a
+position write shares none of that risk and should not inherit it.
+
+**Verify a destination, do not assume it.** A full jump there should give
+`JumpPeakY` == the actual apex == 145. Teleporting 400 px right of spawn, for
+instance, gives 100 px -- worse than where we started.
+
+#### What the clearing changed
+
+| | at spawn | in the clearing |
+|---|---|---|
+| Original apex | 134.0 px | **145.0 px** |
+| Original airtime | 0.652 s | **0.700 s** |
+| Original rise (`JumpTime`) | 333 ms | **367 ms** |
+
+**This reconciles the README's video measurement.** That put the original's
+airtime at 0.70 s (+-0.017) and this harness kept reporting 0.652, a gap never
+explained. The video clip was not taken under the archway; the harness scenario
+was. Both were right.
+
+Three-way in the clearing, control passing:
+
+```text
+Metric               |  Original |    Modded |  OpenClaw |     Control (mod-orig) |       Parity (oc-orig) | CTRL  | PARITY
+Jump Airtime (s)     |     0.700 |     0.698 |     0.698 |       -0.001 s (-0.1%) |       -0.002 s (-0.2%) | OK    | PASS
+Jump Height (px)     |     145.0 |     145.0 |     143.2 |        +0.0 px (+0.0%) |        -1.8 px (-1.2%) | OK    | PASS
+```
+
+And the unclipped ladder, which is the schedule of section 4.8 rung for rung on
+both Windows builds:
+
+```text
+Hold (ms) |      original |        modded |      openclaw |
+       20 |          45.0 |          45.0 |          44.2 |
+       65 |          45.0 |          45.0 |          44.2 |
+       80 |          49.0 |          49.0 |          52.7 |
+      100 |          58.0 |          58.0 |          64.4 |
+      125 |          68.0 |          78.0 |          74.5 |
+      150 |          87.0 |          87.0 |          87.8 |
+      200 |         116.0 |         116.0 |         113.7 |
+      250 |         145.0 |         145.0 |         136.5 |
+      350 |         145.0 |         145.0 |         167.1 |
+      500 |         145.0 |         145.0 |         136.0 |
+```
+
+**The original saturates at 145 and OpenClaw does not saturate at all** --
+136.5 / 167.1 / 136.0 across three holds that are all full jumps, a 31 px
+spread, with 167 sitting above its own `MaxJumpHeight` of 145. The archway was
+clamping all three builds to 134 and hiding it. That is TODO item 21; the mean
+still passes, so it is a variance defect that any averaging metric will keep
+calling PASS.
+
 ---
 
 ## 5. The Control, and Why Every Comparison Runs Three Builds
@@ -596,6 +672,12 @@ labelled **UNCONTROLLED** and must not be quoted as evidence.
 ## 6. Verified Three-Way Parity Results
 
 Measured 2026-08-15, all on Level 1. Every row below is real harness output.
+
+**The jump results in this section are all taken at Level 1's spawn, which has
+an archway over it** (section 4.9). They are correct as recorded, but they
+measure a jump capped at 134 px, not the 145 px jump the engine schedules. The
+unclipped equivalents are in 4.9; use those for tuning and treat these as the
+regression baseline they now are.
 
 ### Full Standing Jump under Level 1 Ceiling (`standing-jump`)
 
@@ -731,6 +813,7 @@ leaves a ledge when the original does (1.614 → 1.670 s).
 ```bash
 # Runs original, modded and openclaw, and reports the control alongside parity:
 ~/Games/claw-test.py compare standing-jump
+~/Games/claw-test.py compare standing-jump-clearing   # unclipped, see 4.9
 ~/Games/claw-test.py compare standing-jump-short
 ~/Games/claw-test.py compare run
 ~/Games/claw-test.py compare sprint-turn
@@ -759,7 +842,15 @@ a like-for-like comparison.
 
 # Custom ladder, e.g. to bracket a suspected floor:
 ~/Games/claw-test.py hop-sweep --target original --holds 20,40,60,80,100
+
+# In the open clearing, so rungs past 134 px are not capped by the archway:
+~/Games/claw-test.py hop-sweep --clearing
 ```
+
+**Use `--clearing` for any ladder whose top rungs reach past 134 px.** At the
+level spawn every hold from 250 ms up returns the same 134, because that is the
+archway rather than the jump; in the clearing the original resolves them as a
+flat 145, which is the top of its schedule. See section 4.9.
 
 Every hop in a sweep happens **in one launch**. Relaunching per data point would
 cost a Proton startup each and would confound hold duration with run-to-run
