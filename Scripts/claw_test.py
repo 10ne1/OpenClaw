@@ -32,6 +32,11 @@ OPENCLAW_DIR = os.path.join(GAMES_DIR, "OpenClaw")
 OPENCLAW_BIN = os.path.join(OPENCLAW_DIR, "Build_Release", "openclaw")
 CLAW_RUN_SH = os.path.join(GAMES_DIR, "claw-run.sh")
 
+# How close to the ground baseline counts as standing on it, in world pixels.
+# Used to close a jump. See the landing test in analyze_telemetry for why it is
+# neither zero nor the 2-3 px that used to be assumed here and there.
+GROUND_EPS_PX = 1.0
+
 # Action -> Key mappings
 KEYMAPS = {
     "openclaw": {
@@ -451,7 +456,24 @@ def analyze_telemetry(samples: List[TelemetrySample], min_jump_height: float = 1
         else:
             if s.y < jump_min_y:
                 jump_min_y = s.y
-            if (not s.jumping and not s.falling and s.y >= jump_start_y - 2.0) or (s.y >= jump_start_y - 1.0 and (s.t - jump_start_t) > 0.15):
+            # The jump ends when Claw is back ON the ground, not merely near it.
+            # This used to accept `>= jump_start_y - 2.0`, and the collector's
+            # own airborne flags carry a 3 px slack of their own, so whenever
+            # the last frame of the fall happened to land within 2 px of the
+            # ground -- y 4728 against a 4730 baseline, which the original's
+            # descent does hit about one hop in eight -- the landing was called
+            # a whole 16.7 ms frame early. On a 0.35 s short hop that is 4% of
+            # the metric, and it is what put two of sixteen recorded hops a
+            # frame below the rest.
+            #
+            # The tolerance cannot be zero either: the Proton targets expose an
+            # integer y that returns to exactly the pixel it left, but OpenClaw
+            # exposes a Box2D float that settles 0.3 px shy of it (rest 4730.1,
+            # landing 4729.8), so an exact test never closes an OpenClaw jump at
+            # all and merges every jump in the run into one. GROUND_EPS_PX sits
+            # between the two: above OpenClaw's settle, well below the 5-8 px
+            # both engines cover in the last frame of a fall.
+            if s.y >= jump_start_y - GROUND_EPS_PX and (s.t - jump_start_t) > 0.05:
                 airtime = s.t - jump_start_t
                 height = jump_start_y - jump_min_y
                 if height > min_jump_height and airtime > 0.15:
