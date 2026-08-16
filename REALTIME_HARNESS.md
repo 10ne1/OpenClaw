@@ -102,27 +102,44 @@ neighbouring `+0x1A8` and `+0x1AC` hold the frame index and the frame's
 remaining time, which is how the field was confirmed rather than guessed.
 
 #### `ObjectV` & `CPlayerData` (Claw Internal State)
+
+**The whole struct is declared in `CrazyHook.h`**, shipped with the 1.4.5.4
+repack, and the offsets below are that declaration walked field by field rather
+than guessed. The walk is anchored at both ends: it puts `FallHeight` on `0x40`
+and `RunningSpeedTime` on `0x114`, which are the two this harness had already
+confirmed empirically. It is **identical in both Windows builds** — unlike
+`ObjectA`, whose fields shift between them.
+
 | Field | Offset | Type | Meaning |
 |---|---|---|---|
 | `_p` | `ObjectV + 0x14` (20) | `CPlayerData*` | Player data union |
 | `Direction` | `PData + 0x00` (0) | `int32` | 0 = Right, 1 = Left |
 | `FallHeight` | `PData + 0x40` (64) | `int32` | Pixels descended in the current fall; drives both landing thresholds |
-| `MaxJumpHeight` | `PData + 0x5C` (92) | `int32` | Max jump height limit (`145`) |
-| `JumpTime` | `PData + 0xF0` (240) | `int32` | **Not an airtime clock — reads 0 throughout every jump.** See below |
+| `JumpHeight` | `PData + 0x5C` (92) | `int32` | **The ascent so far, live** (0 → apex), not a constant limit |
+| `JumpStartY` | `PData + 0x60` (96) | `int32` | `y` the jump left the ground from |
+| `JumpPeakY` | `PData + 0x64` (100) | `int32` | **The apex Claw WOULD reach if the jump were cut this frame.** See 4.8 |
+| `LiftTime` | `PData + 0xF0` (240) | `int32` | Carry timer — `0` unless Claw is holding something |
+| `JumpTime` | `PData + 0x10C` (268) | `int32` | **Rise clock in engine ms**, frozen at the apex |
 | `RunningSpeedTime`| `PData + 0x114` (276) | `int32` | Sprint timer: counts down $1500 \to 0\text{ ms}$ |
+| `JumpPressTime` | `PData + 0x118` (280) | `int32` | **Hold budget remaining**, counts down from ~233 ms, forced to `0` on release |
 
-##### `JumpTime` does not do what this table used to claim
+##### `JumpTime` was being read at the wrong offset
 
-It was documented as "elapsed jump airtime (ms)" and `claw_mem.py` reads it
-into `read_state` as `jump_time`, where nothing has ever used it. Sampled at
-200 Hz through complete flights on the original, on both a full jump and a
-short hop, **it is `0` on every sample** — before the jump, through the whole
-rise, at the apex, through the fall and after landing. Whatever the field
-holds, it is not the airtime, and it cannot be used to make the Proton side's
-airtime exact. TODO item 17 was opened on the assumption that it could be.
+This table used to put `JumpTime` at `PData + 0xF0` and then, having sampled
+that address at 200 Hz through complete flights and found it `0` on every
+sample, concluded the field "is not the airtime" and that the Proton side's
+airtime could not be made exact. Both halves were wrong. `0xF0` is
+**`LiftTime`**, which is `0` unless Claw is carrying something — so the
+measurement was right about the address and wrong about which field it was.
 
-The two fields on this struct that *are* usable as flight markers, both
-confirmed on the same traces:
+`JumpTime` is at **`0x10C`**, and it is exactly what the name says: it counts
+the rise in engine milliseconds and freezes on the apex frame. A full standing
+jump reads `17, 33, 49, … , 317, 333` and then holds `333` for the entire
+descent. Correcting the offset also brought `JumpPressTime` at `0x118` into
+view, which is the field TODO item 18 needed.
+
+The other fields on this struct usable as flight markers, all confirmed on the
+same traces:
 
 - **`FallHeight`** resets to `0` on the exact frame of the apex, then counts
   the descent in pixels and freezes at its final value on landing. It marks the
@@ -130,17 +147,19 @@ confirmed on the same traces:
 - **`ms_count`** (the global at `MS_COUNT_ADDR`) is the engine's own clock and
   ticks 16-17 ms per frame straight through a jump.
 
-A full standing jump on the original, every sample on which anything changed:
+A full standing jump on the original, every sample on which anything changed.
+`jump_time` is shown at the corrected `0x10C`; at the old `0xF0` this column
+read `0` all the way down, which is what the superseded note above was based on:
 
 ```
       t      x      y  jump_time  fall_h   img   ms_count
   2.126    689   4730          0       0    14       1168
-  2.210    689   4723          0       0   271       1251   <- leaves ground
-  2.512    689   4596          0       0   275       1552
-  2.528    689   4596          0       0   278       1568   <- apex
-  2.545    689   4597          0       1   278       1585
-  2.843    689   4729          0     133   280       1885
-  2.860    689   4730          0     134    11       1901   <- lands
+  2.210    689   4723         17       0   271       1251   <- leaves ground
+  2.512    689   4596        317       0   275       1552
+  2.528    689   4596        333       0   278       1568   <- apex, jump_time freezes
+  2.545    689   4597        333       1   278       1585
+  2.843    689   4729        333     133   280       1885
+  2.860    689   4730        333     134    11       1901   <- lands
 ```
 
 ---
@@ -258,6 +277,18 @@ indistinguishable while the rise is flat, which is why the old
 fall 0.299 s** and OpenClaw's as **0.30 / ~0 / 0.33**. Its fall is too slow and
 it does not hang at the apex, and those two errors used to cancel. TODO 15b.
 
+**The rise figure is now known exactly, and it is 0.333 s, not 0.317**
+(section 4.8). `JumpTime` at `PData + 0x10C` is the engine's own rise clock and
+freezes on the apex frame; a full standing jump reads **333 ms on both Windows
+builds**, with the apex `y` then held for a further 2-3 frames. The 0.317 above
+came from locating the apex on the position trace, which places it one 60 Hz
+frame early — exactly the uncertainty item 15b flagged when it said "the apex
+itself is *still* the uncertain part" and told the brake to be tuned to the
+120→130 px segment speed instead. It no longer is uncertain. The rise/fall split
+should be re-derived against the engine clock before the brake is tuned further;
+the numbers in this paragraph and in section 6 are the older convention and have
+not been re-taken.
+
 ### 2. Vertical Jump Kinematics
 - **Rise Velocity**: `5.60 m/s` = **$420.0\text{ px/s}$** (`MaxJumpSpeed` in `config.xml`).
 - **Fall Gravity Scale**: `3.3` = **$2425.5\text{ px/s}^2$** (`<ClawGravityScale>` in `config.xml`), tracking the 1997 engine's measured $2509\text{ px/s}^2$.
@@ -314,6 +345,12 @@ it does not hang at the apex, and those two errors used to cancel. TODO 15b.
   frame, and withheld while that falls short of `<MinJumpHeight>`. The earlier
   form precomputed a gate height from a constant rise speed, a derivation the
   ramp would have invalidated.
+- **The original does the same thing, and keeps that number in a field**
+  (section 4.8). `JumpPeakY` is precisely "the apex Claw would reach if the jump
+  were cut on this frame", and its first four frames read `45, 45, 45, 45` —
+  so the floor measured here by sweeping holds is visible directly as the flat
+  head of the engine's own schedule. The reformulation above turns out to match
+  the original's structure rather than merely its output.
 
 ### 6. The sprint timer counts GROUNDED time only (measured 2026-08-15)
 
@@ -441,6 +478,82 @@ Two dead ends worth not repeating: the repack does **not** read the loose
 patching the ANI file image inside the original's loaded *file buffer* does
 nothing either, because the engine has already converted the frames into the
 records above.
+
+### 8. The jump-cut schedule, read out of the engine (measured 2026-08-16)
+
+**This closes TODO item 18, and not the way that item expected.** It was opened
+because everything left of the jump was smaller than one integer pixel of the
+original's `x`/`y` readout, so the next constant tuned would be fitted to
+quantisation noise. It proposed two ways underneath that: hunt for a sub-pixel
+position field, or recover the sub-pixel statistically. Neither was needed.
+**There is no sub-pixel position** — a full dump of `ObjectA` (`0x000`-`0x200`)
+and `CPlayerData` (`0x000`-`0x140`) at 200 Hz through a jump ladder shows no
+field with finer resolution than `y` itself — but there did not need to be,
+because the engine already publishes the number the tuning actually wants.
+
+`JumpPeakY` (`PData + 0x64`) is **the apex Claw would reach if the jump were cut
+on this frame**. It is recomputed every frame the button is held and frozen the
+frame the release is seen, so its final value *is* the apex, exactly, with no
+position differencing, no landing test and no sampling error. `JumpPressTime`
+(`PData + 0x118`) is the hold budget remaining: it starts at ~233 ms, decrements
+by the frame's milliseconds, and is forced to `0` on release — which converts a
+scripted tap, asynchronous to the game's 60 Hz frame, into the hold the engine
+actually acted on.
+
+Together they turn the hop ladder from an inference into a readout. The
+schedule, in px above the take-off ground, one entry per held frame:
+
+```text
+frame     1    2    3    4    5    6    7    8    9   10   11   12   13   14   15
+apex     45   45   45   45   49   58   68   78   87   97  107  116  126  136  145
+step      -    0    0    0    4    9   10   10    9   10   10    9   10   10    9
+```
+
+- **The 45 px minimum-height floor is the first four frames of this schedule**,
+  not a separate mechanic bolted on. Section 5b derived it from a hold sweep;
+  here it is the literal contents of the field.
+- **145 is the ceiling**, matching CrazyHook's documented `MaxJumpHeight`
+  exactly. A full jump in Level 1's start clearing reaches only 134 because
+  Claw bumps the archway (section 3), so `JumpPeakY` reads 145 while `y` bottoms
+  out at 134 — the two disagreeing is the ceiling hit, not an error.
+- **After the floor the apex grows ~9.6 px per held frame**, i.e. ~576 px/s of
+  hold, in an alternating 9/10/10 pattern that is an integer field advancing on
+  a fractional rate.
+
+**The control passes at zero.** Both Windows builds produce the identical
+schedule rung for rung, and agree on every hold they share:
+
+| Engine hold (ms) | 83 | 100 | 150 | ~200 | ~233 | 249 |
+|---|---|---|---|---|---|---|
+| original, apex px | — | 58 | 87 | 116 | 136 | 145 |
+| modded, apex px | 49 | 58 | 87 | 116 | 136 | — |
+
+The position-derived measurement never managed a control this clean, because it
+was measuring through the quantiser that item 18 was about.
+
+#### What this says about `<EarlyJumpReleaseFactor>`
+
+**The original does not retain a fraction of Claw's velocity.** It looks up an
+apex and brakes into it. Item 15 measured "fractions" of 0.83 / 0.86 / 0.75 at
+holds of 100/150/200 ms and could not tell the drift from the noise; the drift
+was neither — it is what fitting a proportional model to a step schedule
+produces. `0.83` was chosen as the value minimising mean absolute error across
+the ladder and was explicitly not a claim about a mechanic. It still is not one.
+
+This does **not** mean OpenClaw must copy the schedule literally. It means the
+target is now exact, so any model can be scored against it rung by rung instead
+of against ±1 px readings on a 6-8 px step.
+
+#### Reading it
+
+`claw_mem.py`'s `read_state` now returns `jump_peak_y`, `jump_press_time` and a
+corrected `jump_time`. A jump is delimited by `jump_press_time` going `0` →
+non-zero; the apex is `jump_peak_y` on the last frame where it is non-zero.
+
+One caveat from the raw traces: the 200 Hz reader occasionally catches
+`JumpPeakY` mid-update and reads one rung 1 px off (`59` for `58` on one jump in
+five). Take the schedule from the frame-collapsed trace (`ms_count` changes),
+not from raw samples.
 
 ---
 
@@ -661,6 +774,16 @@ the 1.4 s between hops.
 The `--passes 2` spread column is the determinism measure: same binary, same
 scripted input, repeated. Expect roughly one frame of rise (section 4.5).
 
+**On the Proton side the pairing and the apex are now both avoidable.** The
+tap-to-jump window and the apex-from-position readings above are inferences that
+section 4.8 makes unnecessary: `press_ms` delimits the jump and reports the hold
+the engine actually acted on, and `peak_y` gives the apex exactly. The sweep
+still drives the ladder the same way — the scripted tap is still asynchronous to
+the game's 60 Hz frame, and that is a property of the input path, not of the
+measurement — but the *x*-axis of the resulting curve should be the engine-side
+hold rather than the requested one, since those differ by up to a frame. The
+sweep's own reporting has not been reworked to use them yet.
+
 ### 4. Airborne Pose vs Jump Hold (`pose-sweep`)
 
 The same ladder as `hop-sweep`, reporting the **image ids** each build passes
@@ -680,7 +803,7 @@ row, leaving the airborne sequence. See section 4.7 for what it found.
 ### 5. Telemetry Artifacts
 Telemetry data is automatically recorded to disk per run:
 - **JSON Time-Series**: `~/Games/claw-telemetry/<scenario>/<target>.json`
-- **CSV Time-Series**: `~/Games/claw-telemetry/<scenario>/<target>.csv` (columns: `t,x,y,vx,vy,cmd_x,cmd_y,sprint_ms,jumping,falling,img,anim,fall_h`)
+- **CSV Time-Series**: `~/Games/claw-telemetry/<scenario>/<target>.csv` (columns: `t,x,y,vx,vy,cmd_x,cmd_y,sprint_ms,jumping,falling,img,anim,fall_h,peak_y,press_ms,rise_ms`)
 
 `img` is the image id being drawn and is comparable across all three builds;
 `anim` is the animation's name and is OpenClaw-only (`-` on the Proton side,
@@ -690,6 +813,14 @@ which has no name to read); `fall_h` is the engine's own accumulated descent,
 `vx`/`vy` are a real velocity on both sides: the Box2D body velocity for
 OpenClaw, a finite difference of position for the Proton targets. They are
 therefore comparable between builds.
+
+`peak_y`/`press_ms`/`rise_ms` are **Proton-only** and are the jump read from
+inside the engine rather than inferred from the trace: `JumpPeakY`,
+`JumpPressTime` and `JumpTime` (section 4.8). They are `0` for OpenClaw, which
+has no equivalent to any of the three. Where `x`/`y` are quantised to whole
+pixels and an airtime has to be bracketed by a take-off and a landing test,
+these are exact — which is what closed TODO item 18. A jump is delimited by
+`press_ms` going `0` → non-zero, and its apex is the last non-zero `peak_y`.
 
 `cmd_x`/`cmd_y` are OpenClaw-only and are **not** a velocity: they are
 `PhysicsComponent::m_CurrentSpeed`, the controller's movement intent, whose `x`

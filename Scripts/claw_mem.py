@@ -38,6 +38,31 @@ ENGINE_PROFILES = {
         "off_image": 0x17C,
         # ObjectV offsets:
         "off_pdata": 0x14,
+        #
+        # CPlayerData offsets. These are NOT guesses: CrazyHook.h, shipped with
+        # the 1.4.5.4 repack, declares the whole struct, and walking its fields
+        # lands FallHeight on 0x40 and RunningSpeedTime on 0x114 -- the two this
+        # harness had already confirmed empirically -- so the walk is anchored
+        # at both ends. The layout is identical in both builds (ObjectA's is
+        # not; see off_x and off_image).
+        #
+        # Four of these are the jump measured from the inside, and between them
+        # they remove the sampling error TODO item 18 was opened over:
+        #   p_jump_height     the ascent so far, in px, live
+        #   p_jump_peak_y     the apex Claw WOULD reach if the jump were cut on
+        #                     this frame. Recomputed every held frame and frozen
+        #                     at release, so it IS the final apex, exactly, with
+        #                     no position differencing and no landing test.
+        #   p_jump_time       the rise clock in engine ms, frozen at the apex
+        #   p_jump_press_time the hold budget REMAINING, counting down from
+        #                     ~233 ms and forced to 0 on the frame the release
+        #                     is seen. It converts a scripted tap, which is
+        #                     asynchronous to the game's 60 Hz frame, into the
+        #                     hold the engine actually acted on.
+        #
+        # p_jump_time was 0xF0 until 2026-08-16, which is LiftTime -- 0 unless
+        # Claw is carrying something, which is why it read 0 through every
+        # flight and was written off as "not an airtime clock".
         # CPlayerData offsets:
         "p_direction": 0x00,
         "p_attack": 0x04,
@@ -49,7 +74,8 @@ ENGINE_PROFILES = {
         "p_magic_ammo": 0x74,
         "p_dynamite_ammo": 0x78,
         "p_lives": 0x7C,
-        "p_jump_time": 0xF0,
+        "p_jump_time": 0x10C,
+        "p_jump_press_time": 0x118,
         "p_running_speed_time": 0x114,
         "p_fall_height": 0x40,
     },
@@ -75,7 +101,8 @@ ENGINE_PROFILES = {
         "p_magic_ammo": 0x74,
         "p_dynamite_ammo": 0x78,
         "p_lives": 0x7C,
-        "p_jump_time": 0xF0,
+        "p_jump_time": 0x10C,
+        "p_jump_press_time": 0x118,
         "p_running_speed_time": 0x114,
         "p_fall_height": 0x40,
     }
@@ -226,7 +253,9 @@ class ClawProcessReader:
             "frame_time": self.read_i32(self.profile["frame_time_addr"]),
             "running_speed_time": None,
             "jump_height": None,
+            "jump_peak_y": None,
             "jump_time": None,
+            "jump_press_time": None,
             "direction": None,
             "lives": None,
             "pistol_ammo": None,
@@ -238,7 +267,9 @@ class ClawProcessReader:
             state["fall_height"] = self.read_i32(pdata_ptr + self.profile["p_fall_height"])
             state["running_speed_time"] = self.read_i32(pdata_ptr + self.profile["p_running_speed_time"])
             state["jump_height"] = self.read_i32(pdata_ptr + self.profile["p_jump_height"])
+            state["jump_peak_y"] = self.read_i32(pdata_ptr + self.profile["p_jump_peak_y"])
             state["jump_time"] = self.read_i32(pdata_ptr + self.profile["p_jump_time"])
+            state["jump_press_time"] = self.read_i32(pdata_ptr + self.profile["p_jump_press_time"])
             state["direction"] = self.read_i32(pdata_ptr + self.profile["p_direction"])
             state["lives"] = self.read_i32(pdata_ptr + self.profile["p_lives"])
             state["pistol_ammo"] = self.read_i32(pdata_ptr + self.profile["p_pistol_ammo"])

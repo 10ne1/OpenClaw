@@ -189,7 +189,8 @@ class TelemetrySample:
     def __init__(self, t: float, x: float, y: float, vx: float = 0.0, vy: float = 0.0,
                  sprint_ms: int = 0, jumping: bool = False, falling: bool = False,
                  cmd_x: float = 0.0, cmd_y: float = 0.0,
-                 img: int = -1, anim: str = "-", fall_h: float = 0.0):
+                 img: int = -1, anim: str = "-", fall_h: float = 0.0,
+                 peak_y: float = 0.0, press_ms: int = 0, rise_ms: int = 0):
         self.t = t
         self.x = x
         self.y = y
@@ -213,6 +214,21 @@ class TelemetrySample:
         self.img = img
         self.anim = anim
         self.fall_h = fall_h
+        # Proton-only, and the jump measured from inside the engine rather than
+        # inferred from this trace (REALTIME_HARNESS.md section 4.8):
+        #   peak_y    JumpPeakY -- the apex Claw WOULD reach if the jump were
+        #             cut on this frame, frozen at release, so its last non-zero
+        #             value is the apex exactly
+        #   press_ms  JumpPressTime -- hold budget remaining, ~233 ms down to 0,
+        #             zeroed on the frame the release is SEEN. A jump is
+        #             delimited by this going 0 -> non-zero.
+        #   rise_ms   JumpTime -- the rise clock in engine ms, frozen at the apex
+        # Zero for OpenClaw, which has no equivalent to any of the three. These
+        # are exact where x/y are quantised to whole pixels, which is what
+        # closed TODO item 18.
+        self.peak_y = peak_y
+        self.press_ms = press_ms
+        self.rise_ms = rise_ms
 
     def to_dict(self):
         return {
@@ -221,7 +237,9 @@ class TelemetrySample:
             "cmd_x": round(self.cmd_x, 1), "cmd_y": round(self.cmd_y, 1),
             "sprint_ms": self.sprint_ms,
             "jumping": self.jumping, "falling": self.falling,
-            "img": self.img, "anim": self.anim, "fall_h": round(self.fall_h, 1)
+            "img": self.img, "anim": self.anim, "fall_h": round(self.fall_h, 1),
+            "peak_y": round(self.peak_y, 1), "press_ms": self.press_ms,
+            "rise_ms": self.rise_ms
         }
 
 class VirtualKeyboard:
@@ -343,7 +361,10 @@ def run_proton_collector(reader: ClawProcessReader, samples: List[TelemetrySampl
                 jumping=is_jumping,
                 falling=is_falling,
                 img=st.get("image") if st.get("image") is not None else -1,
-                fall_h=float(st.get("fall_height") or 0)
+                fall_h=float(st.get("fall_height") or 0),
+                peak_y=float(st.get("jump_peak_y") or 0),
+                press_ms=st.get("jump_press_time") or 0,
+                rise_ms=st.get("jump_time") or 0
             ))
         time.sleep(0.004)
 
@@ -565,11 +586,13 @@ def save_telemetry_samples(target: str, scenario: str, samples: List[TelemetrySa
 
     # Save CSV
     with open(csv_path, "w", encoding="utf-8") as f:
-        f.write("t,x,y,vx,vy,cmd_x,cmd_y,sprint_ms,jumping,falling,img,anim,fall_h\n")
+        f.write("t,x,y,vx,vy,cmd_x,cmd_y,sprint_ms,jumping,falling,img,anim,fall_h,"
+                "peak_y,press_ms,rise_ms\n")
         for s in samples:
             f.write(f"{s.t:.3f},{s.x:.1f},{s.y:.1f},{s.vx:.1f},{s.vy:.1f},"
                     f"{s.cmd_x:.1f},{s.cmd_y:.1f},{s.sprint_ms},{1 if s.jumping else 0},{1 if s.falling else 0},"
-                    f"{s.img},{s.anim},{s.fall_h:.1f}\n")
+                    f"{s.img},{s.anim},{s.fall_h:.1f},"
+                    f"{s.peak_y:.1f},{s.press_ms},{s.rise_ms}\n")
 
     return json_path, csv_path
 
