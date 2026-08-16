@@ -113,8 +113,17 @@
     <!-- Claw's Box2D body: gravity multiplier and body height in pixels. Both
          DERIVED by calibration. Gravity governs the FALL only -- the rise is
          velocity-clamped by MaxJumpSpeed -- but the two still interact, so
-         re-measure airtime after changing either. -->
-    <ClawGravityScale>3.3</ClawGravityScale>
+         re-measure airtime after changing either.
+
+         3.3 -> 3.55 on 2026-08-16 (TODO item 15b). MEASURED, by splitting the
+         jump at the middle of its apex dwell and reading each phase's
+         effective acceleration off its own distance and duration. The
+         original's fall is a clean 2682 px/s^2 -- one number covers both the
+         134 px jump (0.316 s) and the 45 px hop (0.183 s) -- against
+         OpenClaw's 2494. 3.3 x 2682/2494 = 3.55. The ratio is what matters:
+         both sides are measured the same way, so any bias in the convention
+         cancels out of it. -->
+    <ClawGravityScale>3.55</ClawGravityScale>
     <ClawBodyHeight>101</ClawBodyHeight>
     <IdleSoundQuoteInterval>15000</IdleSoundQuoteInterval>
     <PlatformSpeedModifier>0.015</PlatformSpeedModifier>
