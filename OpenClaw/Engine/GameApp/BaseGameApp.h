@@ -169,6 +169,18 @@ struct GlobalOptions
         // height track how long the button was held. See PhysicsComponent's
         // early-release branch for how the gate is derived from this.
         minJumpHeight = 45.0f;
+        // How hard the held rise BRAKES into its apex, in multiples of Claw's
+        // own gravity. The original does not run at full speed into its height
+        // limit: its last frames of rise read -8, -8, -8, -6, -6, -2, a
+        // deceleration of ~7200-8200 px/s^2 against a fall of 2682, and that
+        // phase is worth ~35 ms of airtime. 0 disables the brake.
+        jumpBrakeScale = 2.8f;
+        // The apex the brake above aims at, in real screen pixels measured
+        // from where the jump started. Deliberately NOT m_MaxJumpHeight, which
+        // is in ClawPhysics' own accumulated units -- 145 there is a 136 px
+        // apex here -- and so cannot place a brake against anything measured
+        // on the original.
+        jumpBrakeApex = 136.0f;
         // Claw's Box2D body: gravity multiplier and body height in pixels.
         // Both DERIVED by calibration, both interact with maxJumpSpeed (the
         // rise is velocity-clamped, so changing gravity also changes the
@@ -203,6 +215,8 @@ struct GlobalOptions
     float jumpStartSpeed;
     float jumpHoldAcceleration;
     float minJumpHeight;
+    float jumpBrakeScale;
+    float jumpBrakeApex;
     double clawGravityScale;
     int clawBodyHeight;
     float powerupRunSpeed;

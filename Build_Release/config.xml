@@ -117,6 +117,21 @@
          45.0 px on both Windows builds for every jump-button hold from 20 to
          65 ms, and only above 65 ms does the apex track the hold. -->
     <MinJumpHeight>45.0</MinJumpHeight>
+    <!-- How hard a HELD rise brakes into its apex, in multiples of Claw's own
+         gravity. The original does not run at full speed into its height limit
+         the way OpenClaw did: measured over a full jump, the two track to
+         within 2% all the way up and then part company over the last ~14 px,
+         where the original's segment speed drops 485 -> 373 px/s while
+         OpenClaw's holds 468 -> 459. Its raw per-frame rise ends
+         -8, -8, -8, -8, -6, -6, -2 against OpenClaw's -4.7, -2.4, -4.7, -2.4
+         and then a dead stop. That is ~7200-8200 px/s^2 against a fall of
+         2682, hence 2.7. 0 disables the brake. -->
+    <JumpBrakeScale>2.0</JumpBrakeScale>
+    <!-- The apex the brake aims at, in real screen pixels from where the jump
+         started. Deliberately NOT MaxJumpHeight, which is in ClawPhysics' own
+         accumulated units: 145 there is a 136 px apex here, and a brake placed
+         against that pair is either inert or 40 px early at every setting. -->
+    <JumpBrakeApex>136.0</JumpBrakeApex>
     <!-- Claw's Box2D body: gravity multiplier and body height in pixels. Both
          DERIVED by calibration. Gravity governs the FALL only -- the rise is
          velocity-clamped by MaxJumpSpeed -- but the two still interact, so

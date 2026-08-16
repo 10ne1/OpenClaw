@@ -931,6 +931,10 @@ bool BaseGameApp::LoadGameOptions(const char* inConfigFile)
             pGlobalOptionsRootElem->FirstChildElement("JumpHoldAcceleration"));
         ParseValueFromXmlElem(&m_GlobalOptions.minJumpHeight,
             pGlobalOptionsRootElem->FirstChildElement("MinJumpHeight"));
+        ParseValueFromXmlElem(&m_GlobalOptions.jumpBrakeScale,
+            pGlobalOptionsRootElem->FirstChildElement("JumpBrakeScale"));
+        ParseValueFromXmlElem(&m_GlobalOptions.jumpBrakeApex,
+            pGlobalOptionsRootElem->FirstChildElement("JumpBrakeApex"));
         ParseValueFromXmlElem(&m_GlobalOptions.clawGravityScale,
             pGlobalOptionsRootElem->FirstChildElement("ClawGravityScale"));
         ParseValueFromXmlElem(&m_GlobalOptions.clawBodyHeight,

@@ -722,8 +722,61 @@ set_velocity:
             // Button held: drive the jump at the ramped speed. maxJumpSpeed is
             // the CAP on that ramp, and is applied again as a clamp further
             // down in this same function.
+            //
+            // ... except over the last stretch, where the original BRAKES into
+            // its apex rather than running at full speed into a clamp.
+            //
+            // Measured on the original, ms from the take-off frame to each
+            // height over a full jump, and the segment speeds that implies:
+            //
+            //     height    20    40    60    80   100   120   130
+            //     original  50.6 106.3 153.5 196.9 238.9 280.1 306.9
+            //     openclaw  53.0 101.0 147.3 190.1 232.0 274.7 296.5
+            //
+            //     segment      100 -> 120 px   120 -> 130 px
+            //     original        485 px/s        373 px/s
+            //     openclaw        468 px/s        459 px/s
+            //
+            // OpenClaw tracks the original to within 2% for the whole body of
+            // the climb and then does not slow down at all: the original's raw
+            // per-frame rise ends -8, -8, -8, -8, -6, -6, -2 where OpenClaw's
+            // ends -4.7, -2.4, -4.7, -2.4 and simply stops. That braking phase
+            // is worth ~35 ms of airtime, which was the whole of the full
+            // jump's -0.024 s parity gap.
+            //
+            // Stated as the speed that can still be shed in the climb that is
+            // left, so the taper ends exactly where the height cut already
+            // does and needs no second threshold to agree with it.
+            // jumpBrakeScale is in units of Claw's own gravity, which is how
+            // it was measured: ~7200-8200 px/s^2 against a fall of 2682.
+            //
+            // The climb left is measured against m_JumpStartY, in real screen
+            // pixels, and NOT as m_MaxJumpHeight - m_HeightInAir. Those two are
+            // not in the same units as each other or as anything measurable:
+            // m_MaxJumpHeight 145 produces a 136 px apex, because ClawPhysics
+            // accumulates m_HeightInAir out of per-substep body-vs-actor
+            // differences. Driving the brake off that pair does not work at any
+            // setting -- measured, a scale of 1.5 left the 120->130 px segment
+            // at 452 px/s, exactly the unbraked figure, while 0.75 pulled the
+            // 100->120 segment down to 388 against the original's 465, i.e. the
+            // brake was either inert or already active 40 px too early. Hence
+            // jumpBrakeApex, in the same real pixels the original was measured
+            // in. It duplicates a height limit that already exists, which is
+            // ugly, and it is the only unit the two engines share.
+            //
+            // Held jumps only. A tapped one is governed by the floor and its
+            // cut below, which aims at minJumpHeight directly.
             m_JumpHoldMs += msDiff;
-            SetVelocity(Point(velocity.x, -1.0 * jumpDriveSpeed));
+            double heldDriveSpeed = jumpDriveSpeed;
+            const double brakeScale = fabs(g_pApp->GetGlobalOptions()->jumpBrakeScale);
+            const double climbLeft =
+                g_pApp->GetGlobalOptions()->jumpBrakeApex - jumpAscent;
+            if (brakeScale > 0.0 && clawGravity > 0.0 && climbLeft > 0.0)
+            {
+                heldDriveSpeed = std::min(heldDriveSpeed,
+                    sqrt(2.0 * clawGravity * brakeScale * (climbLeft / METERS_TO_PIXELS)));
+            }
+            SetVelocity(Point(velocity.x, -1.0 * heldDriveSpeed));
         }
         else if (ySpeed < 0 && m_IgnoreJump)
         {
