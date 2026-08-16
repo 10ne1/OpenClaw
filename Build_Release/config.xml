@@ -94,8 +94,15 @@
          The two are indistinguishable while the rise runs at one speed
          (3.90 / 5.5 = 0.709, this same fraction), which is why the old form
          looked right; once the rise accelerates a fixed clamp throws the extra
-         speed away. -->
-    <EarlyJumpReleaseFactor>0.70</EarlyJumpReleaseFactor>
+         speed away.
+
+         0.70 -> 0.73 on 2026-08-16, to hold the coast that ClawGravityScale
+         3.3 -> 3.55 had shortened. What a mid-length hold reaches after its
+         cut is all coast, v^2/2g, so 7.6% more gravity needs 3.7% more
+         retained speed to reach the same apex: 0.70 x 1.037 = 0.726. Not a
+         re-measurement of the fraction -- the 0.65-0.75 above still stands --
+         but the correction that keeps it consistent with the new gravity. -->
+    <EarlyJumpReleaseFactor>0.73</EarlyJumpReleaseFactor>
     <!-- The jump ACCELERATES while held: Claw leaves the ground at
          JumpStartSpeed and gains JumpHoldAcceleration per second until
          MaxJumpSpeed caps him. MEASURED on the original, whose per-frame rise
