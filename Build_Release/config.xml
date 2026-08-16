@@ -86,9 +86,7 @@
     <RunningSpeed>4.41</RunningSpeed>
     <RunningSpeedTime>1500</RunningSpeedTime>
     <!-- Releasing the jump button early keeps this FRACTION of Claw's current
-         upward velocity. MEASURED on the original: its rise velocity at the
-         moment of release against the apex it then reached gives 0.65 / 0.70 /
-         0.75 / 0.68 over holds of 100/150/200/250 ms.
+         upward velocity.
 
          Replaces <EarlyJumpReleaseSpeed>, which clamped to a fixed 3.90 m/s.
          The two are indistinguishable while the rise runs at one speed
@@ -96,13 +94,22 @@
          looked right; once the rise accelerates a fixed clamp throws the extra
          speed away.
 
-         0.70 -> 0.73 on 2026-08-16, to hold the coast that ClawGravityScale
-         3.3 -> 3.55 had shortened. What a mid-length hold reaches after its
-         cut is all coast, v^2/2g, so 7.6% more gravity needs 3.7% more
-         retained speed to reach the same apex: 0.70 x 1.037 = 0.726. Not a
-         re-measurement of the fraction -- the 0.65-0.75 above still stands --
-         but the correction that keeps it consistent with the new gravity. -->
-    <EarlyJumpReleaseFactor>0.73</EarlyJumpReleaseFactor>
+         0.70 -> 0.83 on 2026-08-16, and READ OFF THE ORIGINAL DIRECTLY rather
+         than derived. 0.70 came from its rise velocity at release against the
+         apex it then reached, which routes the answer through an assumed
+         gravity -- and that gravity was 10% low (see ClawGravityScale). The
+         original's own per-frame climb needs no such assumption: the frame it
+         is released on, and the one after, are both in the trace.
+
+             hold 100 ms:  6 6 6 6 6 | 5 5 5 4 2          6 -> 5  = 0.83
+             hold 150 ms:  6 6 5 6 6 7 7 | 6 6 6 5 5 4    7 -> 6  = 0.86
+             hold 200 ms:  7 7 6 6 6 7 7 7 7 8 | 7 8 6 5  8 -> 6  = 0.75
+
+         Integer pixels make each of those +-1 px on a 6-8 px step, so they are
+         one number near 0.8, not three; 0.83 is also what the hop ladder picks
+         out, mean absolute error over the 100-250 ms rungs 5.6 -> 1.6 px. -->
+
+    <EarlyJumpReleaseFactor>0.83</EarlyJumpReleaseFactor>
     <!-- The jump ACCELERATES while held: Claw leaves the ground at
          JumpStartSpeed and gains JumpHoldAcceleration per second until
          MaxJumpSpeed caps him. MEASURED on the original, whose per-frame rise
