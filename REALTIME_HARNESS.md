@@ -108,8 +108,40 @@ remaining time, which is how the field was confirmed rather than guessed.
 | `Direction` | `PData + 0x00` (0) | `int32` | 0 = Right, 1 = Left |
 | `FallHeight` | `PData + 0x40` (64) | `int32` | Pixels descended in the current fall; drives both landing thresholds |
 | `MaxJumpHeight` | `PData + 0x5C` (92) | `int32` | Max jump height limit (`145`) |
-| `JumpTime` | `PData + 0xF0` (240) | `int32` | Elapsed jump airtime (ms) |
+| `JumpTime` | `PData + 0xF0` (240) | `int32` | **Not an airtime clock — reads 0 throughout every jump.** See below |
 | `RunningSpeedTime`| `PData + 0x114` (276) | `int32` | Sprint timer: counts down $1500 \to 0\text{ ms}$ |
+
+##### `JumpTime` does not do what this table used to claim
+
+It was documented as "elapsed jump airtime (ms)" and `claw_mem.py` reads it
+into `read_state` as `jump_time`, where nothing has ever used it. Sampled at
+200 Hz through complete flights on the original, on both a full jump and a
+short hop, **it is `0` on every sample** — before the jump, through the whole
+rise, at the apex, through the fall and after landing. Whatever the field
+holds, it is not the airtime, and it cannot be used to make the Proton side's
+airtime exact. TODO item 17 was opened on the assumption that it could be.
+
+The two fields on this struct that *are* usable as flight markers, both
+confirmed on the same traces:
+
+- **`FallHeight`** resets to `0` on the exact frame of the apex, then counts
+  the descent in pixels and freezes at its final value on landing. It marks the
+  apex to the frame, which no position-derived measure does.
+- **`ms_count`** (the global at `MS_COUNT_ADDR`) is the engine's own clock and
+  ticks 16-17 ms per frame straight through a jump.
+
+A full standing jump on the original, every sample on which anything changed:
+
+```
+      t      x      y  jump_time  fall_h   img   ms_count
+  2.126    689   4730          0       0    14       1168
+  2.210    689   4723          0       0   271       1251   <- leaves ground
+  2.512    689   4596          0       0   275       1552
+  2.528    689   4596          0       0   278       1568   <- apex
+  2.545    689   4597          0       1   278       1585
+  2.843    689   4729          0     133   280       1885
+  2.860    689   4730          0     134    11       1901   <- lands
+```
 
 ---
 
@@ -482,16 +514,56 @@ So this scenario measures one arbitrary point on two differently-shaped curves.
 Use `hop-sweep` (section 7.3) instead; it measures the shape.
 
 **Since `<MinJumpHeight>` was added (section 4.5b), height parity here is
-+0.2 px** — 45.2 against 45.0, control `+0.0`. The airtime row of that run
-carries no verdict: its **control failed** at +0.035 s, original 0.305 s against
-modded 0.340 s, so the rig does not resolve airtime on a hop this short.
++0.2 px** — 45.2 against 45.0, control `+0.0`.
+
+#### The airtime row: unreadable until 2026-08-16, and it was hiding a failure
+
+It used to return whatever the first hop of the run happened to be, and the
+same change came out PASS or FAIL depending on which run you did — three
+consecutive runs of the identical scenario gave +0.073 FAIL, +0.022 PASS and
++0.020 PASS, with a control that itself failed on one of them. Two faults and
+one property of the game, all measured (TODO item 17):
+
+- **A landing could be called a frame early.** The end test accepted `y` within
+  2 px of the ground and the collector's airborne flags carry 3 px of their own,
+  so a fall whose last frame landed on 4728 against a 4730 baseline — about one
+  hop in eight — closed 16.7 ms early. Now `GROUND_EPS_PX` (1.0 px), which is
+  above OpenClaw's 0.3 px float settle and well under the 5-8 px either engine
+  covers in the last frame of a fall.
+- **The two sides were timed differently.** Take-off was detected at
+  `ground_y - 4.0` and then timed from the sample *before* that. The original
+  covers 7 px in its first 60 Hz frame and detected at once; OpenClaw covers
+  3.6 px in its first ~143 Hz frame and detected on the second. The
+  previous-sample anchor then walked back 4-5 ms on Proton but a whole ~7 ms
+  frame on OpenClaw. The two errors cancelled on OpenClaw and did not on
+  Proton, leaving every Proton airtime 4-5 ms long. Both ends now use the same
+  ground test and time from the detecting sample.
+- **The rest is the game.** The scripted tap is asynchronous to the game's
+  frame, so the release lands on one rise frame or the next and the hop comes
+  out a whole frame longer or shorter. Sixteen recorded hops span
+  0.319-0.352 s in clusters one frame apart, against a 0.030 s tolerance, and
+  the analysis matches the raw position trace exactly on every one. No clock
+  fixes that: the scenario now does **six hops**, spaced unevenly by ~5.5 ms
+  steps so the tap walks the phase rather than locking to it, and the metric is
+  their mean. The individual hops print under the table so a locked run cannot
+  masquerade as a precise one.
+
+The row now says the same thing every time, and what it says is FAIL. Six
+consecutive comparisons, control passing on all six:
 
 ```text
-Metric               |  Original |    Modded |  OpenClaw |     Control (mod-orig) |       Parity (oc-orig) | CTRL  | PARITY
-Jump Airtime (s)     |     0.336 |     0.354 |     0.361 |       +0.018 s (+5.4%) |       +0.025 s (+7.4%) | OK    | PASS
-Jump Height (px)     |      45.0 |      45.0 |      43.1 |        +0.0 px (+0.0%) |        -1.9 px (-4.2%) | OK    | PASS
->>> CONTROL: PASSED   >>> RESULT: ALL PARITY CHECKS PASSED <<<
+|   | Original | Modded | OpenClaw | Control | Parity | verdict |
+| 1 |    0.339 |  0.341 |    0.381 |  +0.002 | +0.042 | FAIL    |
+| 2 |    0.349 |  0.340 |    0.379 |  -0.009 | +0.030 | FAIL    |
+| 3 |    0.337 |  0.339 |    0.383 |  +0.002 | +0.046 | FAIL    |
+| 4 |    0.338 |  0.333 |    0.379 |  -0.005 | +0.041 | FAIL    |
+| 5 |    0.325 |  0.339 |    0.381 |  +0.015 | +0.056 | FAIL    |
+| 6 |    0.333 |  0.340 |    0.380 |  +0.007 | +0.047 | FAIL    |
 ```
+
+That ~+0.04 s is the short-hop end of the rise/hang/fall split (TODO item 15b):
+OpenClaw does not hang at the apex and its fall is too slow, and on a hop this
+short the two errors do not cancel the way they do on a full jump.
 
 ### Horizontal Movement (`run`)
 
