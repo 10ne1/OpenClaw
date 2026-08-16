@@ -118,12 +118,37 @@ SCENARIOS = {
         (0.0, "up", "jump"),
         (1.2, "wait", None),
     ],
+    # Six hops, not two, and deliberately unevenly spaced.
+    #
+    # The short hop is the one scenario whose airtime is decided by where the
+    # scripted tap falls inside the game's frame: the release lands on one rise
+    # frame or the next, and the hop comes out a whole 16.7 ms longer or
+    # shorter. 16 recorded hops of this scenario span 0.319-0.352 s in two
+    # clusters, against a 0.030 s tolerance, so a verdict taken from one hop is
+    # a coin toss.
+    #
+    # Averaging only helps if the hops sample different phases, and at a fixed
+    # 1.0 s cadence they need not: one measured run put all six of the
+    # original's hops in the same cluster (spread 0.002 s), which looks
+    # precise and is simply locked. The waits below step by ~5.5 ms, a third of
+    # a 60 Hz frame, so the tap walks the phase across the run instead.
+    #
+    # Claw does not move horizontally here, so the hop count is limited only by
+    # patience.
     "standing-jump-short": [
         (0.5, "wait", None),
         (0.0, "tap", "jump"),     # tap for short hop
-        (1.0, "wait", None),
+        (1.000, "wait", None),
         (0.0, "tap", "jump"),
-        (1.0, "wait", None),
+        (1.006, "wait", None),
+        (0.0, "tap", "jump"),
+        (1.011, "wait", None),
+        (0.0, "tap", "jump"),
+        (1.017, "wait", None),
+        (0.0, "tap", "jump"),
+        (1.022, "wait", None),
+        (0.0, "tap", "jump"),
+        (1.028, "wait", None),
     ],
     "sprint-jump": [
         (0.5, "wait", None),
@@ -778,10 +803,26 @@ def print_metrics_table(target: str, scenario: str, analysis: Dict):
     print("=" * 60 + "\n")
 
 def _jump_field(field: str):
-    """Extractor for a field of the first jump in an analysis."""
+    """Extractor for the MEAN of a field over every jump in the analysis.
+
+    This used to return the FIRST jump, which decided the short-hop airtime
+    verdict by a coin toss. The scripted tap is asynchronous to the game's
+    frame, so on the original the release lands on one rise frame or the next
+    and the hop comes out one 16.7 ms frame longer or shorter: 16 recorded
+    hops of `standing-jump-short` span 0.319-0.352 s in two clusters, against
+    a tolerance of 0.030. That is the game, not the rig -- the analysis agrees
+    with the raw position trace exactly -- so no better clock can remove it and
+    only repetition can. Hence the jump scenarios repeat their jump, and this
+    averages every one they land.
+
+    OpenClaw is not immune in principle, only in degree: its ~7 ms frame makes
+    the same phase quantum a fifth of the size.
+    """
     def get(analysis: Dict) -> Optional[float]:
         jumps = analysis.get("jumps") or []
-        return jumps[0][field] if jumps else None
+        if not jumps:
+            return None
+        return sum(j[field] for j in jumps) / len(jumps)
     return get
 
 def _analysis_field(field: str):
@@ -907,6 +948,19 @@ def run_compare(scenario: str, level_num: int = 1, skip_control: bool = False,
     if rows == 0:
         print(">>> RESULT: NO METRICS MEASURED - the scenario produced no comparable data <<<\n")
         return
+
+    # The jump rows are means. Print the hops they average so a two-cluster
+    # spread cannot hide inside one: on the original a short hop comes out a
+    # whole frame longer or shorter depending on where the tap fell in it, and
+    # a mean over too few hops that happen to agree looks deceptively firm.
+    for target in targets:
+        jumps = (analyses.get(target) or {}).get("jumps") or []
+        if len(jumps) > 1:
+            vals = " ".join(f"{j['airtime']:.3f}" for j in jumps)
+            lo = min(j["airtime"] for j in jumps)
+            hi = max(j["airtime"] for j in jumps)
+            print(f"  {target:<9} airtime over {len(jumps)} jumps: {vals}   (spread {hi - lo:.3f} s)")
+    print()
 
     control_valid = all(control_checks) if control_checks else None
     parity_passed = all(parity_checks)
